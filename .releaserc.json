@@ -51,6 +51,7 @@
     },
     {
       "breaking": true,
+      "subject": "!one retry rule across the SDKs*",
       "release": "major"
     }
   ]
