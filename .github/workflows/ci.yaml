@@ -28,12 +28,6 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Lint commit messages
-        if: github.event_name == 'pull_request'
-        uses: wagoid/commitlint-github-action@v6
-        with:
-          configFile: commitlint.config.mjs
-
       - name: Run biome
         run: bun run lint
 
@@ -42,3 +36,12 @@ jobs:
 
       - name: Build
         run: bun run build
+
+      # Runs last and only warns: a pushed commit cannot be reworded without
+      # rewriting the branch, and a failure here used to skip every real check.
+      - name: Lint commit messages
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: wagoid/commitlint-github-action@v6
+        continue-on-error: true
+        with:
+          configFile: commitlint.config.mjs
