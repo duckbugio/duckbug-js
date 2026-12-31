@@ -240,9 +240,66 @@ describe("sanitizeIngestPayload", () => {
       fakeStr: "[object Object]",
       fakeNum: "[object Object]",
       fakeBool: "[object Object]",
-      fakeBigInt: "[object Object]",
+      fakeBigInt: "[object BigInt]",
       brokenStrWrapper: "abc",
       hostileProxy: "[object Object]",
+    });
+  });
+
+  it("ignores overridden valueOf on boxed primitives and subclasses", () => {
+    const evilStr = Object.assign(Object("abc"), {
+      valueOf() {
+        return { password: "secret" };
+      },
+    });
+    const evilNum = Object.assign(Object(42), {
+      valueOf() {
+        return { token: "secret" };
+      },
+    });
+    const evilBool = Object.assign(Object(true), {
+      valueOf() {
+        return { password: "secret" };
+      },
+    });
+    const evilBigInt = Object.assign(Object(42n), {
+      valueOf() {
+        return {
+          toString() {
+            return "leaked-secret";
+          },
+        };
+      },
+    });
+
+    class CustomString extends String {
+      valueOf(): string {
+        return { password: "secret" } as unknown as string;
+      }
+    }
+
+    class CustomBoolean extends Boolean {
+      valueOf(): boolean {
+        return { token: "secret" } as unknown as boolean;
+      }
+    }
+
+    const out = sanitizeIngestPayload({
+      evilStr,
+      evilNum,
+      evilBool,
+      evilBigInt,
+      customStr: new CustomString("hello"),
+      customBool: new CustomBoolean(true),
+    }) as Record<string, unknown>;
+
+    expect(out).toEqual({
+      evilStr: "abc",
+      evilNum: 42,
+      evilBool: true,
+      evilBigInt: "42",
+      customStr: "hello",
+      customBool: true,
     });
   });
 });

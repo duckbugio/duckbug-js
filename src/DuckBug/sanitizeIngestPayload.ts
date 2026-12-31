@@ -80,17 +80,17 @@ function cloneValue(
   }
   try {
     if (value instanceof String) {
-      return value.valueOf();
+      return String.prototype.valueOf.call(value);
     }
     if (value instanceof Number) {
-      const num = value.valueOf();
+      const num = Number.prototype.valueOf.call(value);
       return Number.isFinite(num) ? num : null;
     }
     if (value instanceof Boolean) {
-      return value.valueOf();
+      return Boolean.prototype.valueOf.call(value);
     }
     if (Object.getPrototypeOf(value) === BigInt.prototype) {
-      return (value as { valueOf: () => bigint }).valueOf().toString();
+      return BigInt.prototype.valueOf.call(value).toString();
     }
   } catch {
     return safeToString(value);
