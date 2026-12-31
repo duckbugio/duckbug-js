@@ -9,7 +9,7 @@ The official JavaScript SDK for [DuckBug.io](https://duckbug.io) - a flexible lo
 
 - 🦆 **Simple Integration**: Easy setup with DuckBug.io
 - 🔌 **Provider Architecture**: Extensible plugin system for custom logging providers
-- 📊 **Multiple Log Levels**: Support for debug, info, warn, and error levels
+- 📊 **Multiple Log Levels**: Support for debug, info, warn, error, and fatal levels
 - 🎯 **TypeScript Support**: Full TypeScript support with type definitions
 - 📦 **Dual Module Format**: Both CommonJS and ES Module support
 - ⚡ **Lightweight**: Minimal dependencies and small bundle size
@@ -109,6 +109,7 @@ const duckBug = new DuckBugProvider({
     maxBatchSize: 25,
     maxRetries: 2,
     retryDelayMs: 200,
+    timeoutMs: 5000,
   },
   onTransportError: (info) => {
     console.error("[duckbug transport]", info.message, info.kind, info.itemCount);
@@ -253,12 +254,13 @@ new DuckBugProvider({
     maxBatchSize?: number; // default 1 — one POST per event
     maxRetries?: number;
     retryDelayMs?: number;
+    timeoutMs?: number; // default 5000 — per-attempt timeout in ms (0 disables)
     fetchImpl?: typeof fetch;
   },
   onTransportError?: (info: TransportFailureInfo) => void,
 })
 // or
-DuckBugProvider.fromDSN(dsn)
+DuckBugProvider.fromDSN(dsn, options?)
 ```
 
 - `config.dsn`: full ingest URL, e.g. `https://api.duckbug.io/ingest/myProject:myKey`

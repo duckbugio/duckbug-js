@@ -8,10 +8,13 @@ import {
   ingestLogsUrl,
   parseDuckBugIngestDsn,
 } from "./parseDuckBugDsn";
+import { safeJsonStringify } from "./safeJsonStringify";
 import type { TransportFailureInfo } from "./transportTypes";
 
 /** @deprecated Use {@link DuckBugErrorEvent} from the public contract types. */
 export type ErrorRequest = DuckBugErrorEvent;
+
+export const DEFAULT_TRANSPORT_TIMEOUT_MS = 5000;
 
 const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_RETRY_DELAY_MS = 200;
@@ -98,6 +101,18 @@ function ingestResponseAccepted(status: number): boolean {
   return (status >= 200 && status < 300) || status === 409;
 }
 
+function resolveTimeoutMs(raw: number | undefined): number {
+  if (raw === undefined) {
+    return DEFAULT_TRANSPORT_TIMEOUT_MS;
+  }
+  if (!Number.isFinite(raw) || raw < 0) {
+    throw new RangeError(
+      "Invalid DuckBug transport timeoutMs: must be a non-negative finite number",
+    );
+  }
+  return raw;
+}
+
 export class DuckBugService {
   private readonly logsUrl: string;
   private readonly errorsUrl: string;
@@ -106,6 +121,7 @@ export class DuckBugService {
   private readonly maxBatchSize: number;
   private readonly maxRetries: number;
   private readonly retryDelayMs: number;
+  private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly onTransportError?: DuckBugConfig["onTransportError"];
 
@@ -125,6 +141,7 @@ export class DuckBugService {
     this.maxRetries = config.transport?.maxRetries ?? DEFAULT_MAX_RETRIES;
     this.retryDelayMs =
       config.transport?.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+    this.timeoutMs = resolveTimeoutMs(config.transport?.timeoutMs);
     this.fetchImpl =
       config.transport?.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.onTransportError = config.onTransportError;
@@ -296,12 +313,62 @@ export class DuckBugService {
     this.onTransportError?.(info);
   }
 
+  private runWithTimeout<T>(
+    fn: (signal: AbortSignal | undefined) => Promise<T>,
+  ): Promise<T> {
+    if (this.timeoutMs <= 0) {
+      return Promise.resolve().then(() => fn(undefined));
+    }
+
+    const controller =
+      typeof AbortController !== "undefined"
+        ? new AbortController()
+        : undefined;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error(
+          `ingest request timed out after ${this.timeoutMs}ms`,
+        );
+        err.name = "TimeoutError";
+        reject(err);
+        controller?.abort(err);
+      }, this.timeoutMs);
+    });
+
+    const taskPromise = Promise.resolve().then(() => fn(controller?.signal));
+    // Prevent unhandled rejection if the underlying fetch rejects after timeout wins.
+    taskPromise.catch(() => {});
+
+    return Promise.race([taskPromise, timeoutPromise]).finally(() => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    });
+  }
+
   private async postJsonWithRetry(
     url: string,
     body: unknown,
     kind: "log" | "error",
     itemCount: number,
   ): Promise<void> {
+    let serializedBody: string;
+    try {
+      serializedBody = safeJsonStringify(body);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.emitFailure({
+        kind,
+        itemCount,
+        attempts: 0,
+        error: e,
+        message,
+      });
+      return;
+    }
+
     let lastErr: unknown = new Error("unknown transport failure");
     const maxAttempts = this.maxRetries + 1;
     // What the caller is told in `TransportFailureInfo.attempts` has to be what
@@ -313,36 +380,48 @@ export class DuckBugService {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       attemptsMade = attempt + 1;
       try {
-        const res = await this.fetchImpl(url, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(body),
+        const outcome = await this.runWithTimeout(async (signal) => {
+          const init: RequestInit = {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: serializedBody,
+          };
+          if (signal !== undefined) {
+            init.signal = signal;
+          }
+          const res = await this.fetchImpl(url, init);
+
+          if (ingestResponseAccepted(res.status)) {
+            return { accepted: true as const };
+          }
+
+          let detail = "";
+          try {
+            const t = await res.text();
+            const trimmed = t.trim();
+            if (trimmed) {
+              const max = 400;
+              detail =
+                trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
+            }
+          } catch {
+            /* ignore body read errors */
+          }
+          return { accepted: false as const, status: res.status, detail };
         });
 
-        if (ingestResponseAccepted(res.status)) {
+        if (outcome.accepted) {
           return;
         }
 
-        let detail = "";
-        try {
-          const t = await res.text();
-          const trimmed = t.trim();
-          if (trimmed) {
-            const max = 400;
-            detail =
-              trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
-          }
-        } catch {
-          /* ignore body read errors */
-        }
         lastErr = new Error(
-          detail
-            ? `ingest HTTP ${res.status}: ${detail}`
-            : `ingest HTTP ${res.status}`,
+          outcome.detail
+            ? `ingest HTTP ${outcome.status}: ${outcome.detail}`
+            : `ingest HTTP ${outcome.status}`,
         );
-        if (!isRetriableHttpStatus(res.status)) {
+        if (!isRetriableHttpStatus(outcome.status)) {
           break;
         }
       } catch (e) {
