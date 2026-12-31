@@ -13,6 +13,7 @@ import type { DuckBugConfig } from "./DuckBugConfig";
 import { processError } from "./DuckBugHelper";
 import { DuckBugService } from "./DuckBugService";
 import { finalizeIngestEvent } from "./finalizeIngestEvent";
+import { safeToString } from "./safeJsonStringify";
 
 export class DuckBugProvider implements Provider {
   service: DuckBugService;
@@ -23,8 +24,11 @@ export class DuckBugProvider implements Provider {
     this.service = new DuckBugService(config);
   }
 
-  static fromDSN(dsn: string): DuckBugProvider {
-    return new DuckBugProvider({ dsn });
+  static fromDSN(
+    dsn: string,
+    options?: Omit<DuckBugConfig, "dsn">,
+  ): DuckBugProvider {
+    return new DuckBugProvider({ ...options, dsn });
   }
 
   /** Drains the ingest transport queue; safe to call multiple times. */
@@ -103,29 +107,22 @@ export class DuckBugProvider implements Provider {
   }
 
   warn(...args: unknown[]): void {
-    this.sendLog({
-      time: this.getTimeStamp(),
-      level: logLevel.WARN,
-      message: this.convertArgsToString(args[0]),
-      ...this.normalizedContextPayload(args.slice(1)),
-    });
+    this.sendConsoleLog(logLevel.WARN, args);
   }
 
   error(...args: unknown[]): void {
-    this.sendLog({
-      time: this.getTimeStamp(),
-      level: logLevel.ERROR,
-      message: this.convertArgsToString(args[0]),
-      ...this.normalizedContextPayload(args.slice(1)),
-    });
+    this.sendConsoleLog(logLevel.ERROR, args);
   }
 
   log(...args: unknown[]): void {
+    this.sendConsoleLog(logLevel.INFO, args);
+  }
+
+  private sendConsoleLog(level: LogLevel, rawArgs: unknown[]): void {
     this.sendLog({
       time: this.getTimeStamp(),
-      level: logLevel.INFO,
-      message: this.convertArgsToString(args[0]),
-      ...this.normalizedContextPayload(args.slice(1)),
+      level,
+      ...this.extractConsoleLogPayload(rawArgs),
     });
   }
 
@@ -157,12 +154,100 @@ export class DuckBugProvider implements Provider {
     return { context: { args: rest } as IngestJsonValue };
   }
 
-  private convertArgsToString(...args: unknown[]): string {
-    return args
-      .map((arg) =>
-        typeof arg === "object" ? JSON.stringify(arg) : String(arg),
-      )
-      .join(" ");
+  private formatErrorMessage(err: Error): string {
+    try {
+      const formatted = err.message ? `${err.name}: ${err.message}` : err.name;
+      return formatted || "[Error]";
+    } catch {
+      return safeToString(err) || "[Error]";
+    }
+  }
+
+  private shortObjectMarker(value: object): string {
+    try {
+      if (Array.isArray(value)) {
+        return "[Array]";
+      }
+    } catch {
+      /* ignore proxy traps */
+    }
+    return "[Object]";
+  }
+
+  private extractFallbackMessage(
+    candidates: unknown[],
+    fallbackMarker: string,
+  ): {
+    message: string;
+    context?: DuckBugLogEvent["context"];
+  } {
+    const stringIdx = candidates.findIndex(
+      (arg): arg is string => typeof arg === "string" && arg.length > 0,
+    );
+    if (stringIdx !== -1) {
+      const remaining = candidates.filter((_, i) => i !== stringIdx);
+      return {
+        message: candidates[stringIdx] as string,
+        ...this.normalizedContextPayload(remaining),
+      };
+    }
+
+    const errorIdx = candidates.findIndex(
+      (arg): arg is Error => arg instanceof Error,
+    );
+    if (errorIdx !== -1) {
+      const remaining = candidates.filter((_, i) => i !== errorIdx);
+      return {
+        message: this.formatErrorMessage(candidates[errorIdx] as Error),
+        ...this.normalizedContextPayload(remaining),
+      };
+    }
+
+    return {
+      message: fallbackMarker,
+      ...this.normalizedContextPayload(candidates),
+    };
+  }
+
+  private extractConsoleLogPayload(rawArgs: unknown[]): {
+    message: string;
+    context?: DuckBugLogEvent["context"];
+  } {
+    // LogProvider invokes plugin.log/warn/error with the console args array as a single argument.
+    const args =
+      rawArgs.length === 1 && Array.isArray(rawArgs[0]) ? rawArgs[0] : rawArgs;
+
+    if (args.length === 0) {
+      return { message: "undefined" };
+    }
+
+    const [first, ...rest] = args;
+
+    if (typeof first === "string") {
+      if (first.length > 0) {
+        return {
+          message: first,
+          ...this.normalizedContextPayload(rest),
+        };
+      }
+      return this.extractFallbackMessage(rest, "[Empty]");
+    }
+
+    if (first instanceof Error) {
+      return {
+        message: this.formatErrorMessage(first),
+        ...this.normalizedContextPayload(rest),
+      };
+    }
+
+    if (first === null || typeof first !== "object") {
+      return {
+        message: safeToString(first) || "[Empty]",
+        ...this.normalizedContextPayload(rest),
+      };
+    }
+
+    return this.extractFallbackMessage(args, this.shortObjectMarker(first));
   }
 
   private getTimeStamp(): number {

@@ -118,7 +118,10 @@ describe("DuckBug Integration Tests", () => {
       sdk = new DuckSDK([duckBugProvider], logProviderConfig);
 
       // Test console methods (should be overridden)
-      console.log("Console log message", { data: "test" });
+      console.log("Console log message", {
+        data: "test",
+        password: "super-secret",
+      });
       console.warn("Console warn message", { warning: "test" });
       console.error("Console error message", { error: "test" });
 
@@ -142,6 +145,11 @@ describe("DuckBug Integration Tests", () => {
       expect(logCall).toBeDefined();
       expect(warnCall).toBeDefined();
       expect(errorCall).toBeDefined();
+
+      const logBody = JSON.parse(logCall?.[1]?.body as string);
+      expect(logBody.message).toBe("Console log message");
+      expect(logBody.context).toEqual({ data: "test", password: "***" });
+      expect(logCall?.[1]?.body).not.toContain("super-secret");
     });
 
     it("should handle quack method for error reporting", async () => {
