@@ -25,7 +25,7 @@ export type IngestSharedMetadata = {
   queryParams?: IngestStringMap;
   bodyParams?: IngestStringMap;
   cookies?: IngestStringMap;
-  /** Session map; duckbug.io ingest currently rejects top-level `session` (400). Prefer `context` / `extra`. */
+  /** Session map; sensitive keys inside `session` are masked while the top-level map is preserved. */
   session?: IngestStringMap;
   files?: IngestStringMap;
   env?: IngestStringMap;

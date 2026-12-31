@@ -493,6 +493,75 @@ describe("DuckSDK", () => {
         SDK_SKIP_PIPELINE,
       );
     });
+
+    it("waits for async beforeSend before flushing providers", async () => {
+      const order: string[] = [];
+      const flushableProvider: Provider & { flush: () => Promise<void> } = {
+        sendLog: mock(() => {
+          order.push("sendLog");
+        }),
+        sendError: mock(() => {
+          order.push("sendError");
+        }),
+        log: mock(),
+        warn: mock(),
+        error: mock(),
+        flush: mock(async () => {
+          order.push("provider.flush");
+        }),
+      };
+
+      sdk = new DuckSDK([flushableProvider], undefined, {
+        beforeSend: async (arg) => {
+          await new Promise((resolve) => setTimeout(resolve, 15));
+          return arg.event;
+        },
+      });
+
+      sdk.log("async-log");
+      sdk.quack("async-err", new Error("boom"));
+
+      expect(flushableProvider.sendLog).not.toHaveBeenCalled();
+      expect(flushableProvider.sendError).not.toHaveBeenCalled();
+
+      await sdk.flush();
+
+      expect(flushableProvider.sendLog).toHaveBeenCalledTimes(1);
+      expect(flushableProvider.sendError).toHaveBeenCalledTimes(1);
+      expect(flushableProvider.flush).toHaveBeenCalledTimes(1);
+      expect(order.slice(0, 2).sort()).toEqual(["sendError", "sendLog"]);
+      expect(order[2]).toBe("provider.flush");
+    });
+
+    it("resolves flush when async beforeSend drops or rejects", async () => {
+      let call = 0;
+      sdk = new DuckSDK(providers, undefined, {
+        beforeSend: async (arg) => {
+          call++;
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          if (call === 1) {
+            return null;
+          }
+          if (call === 2) {
+            throw new Error("beforeSend failed");
+          }
+          return arg.event;
+        },
+      });
+
+      sdk.log("dropped");
+      sdk.quack("rejected", new Error("ignored"));
+      sdk.log("kept");
+
+      await sdk.flush();
+
+      expect(mockProvider1.sendLog).toHaveBeenCalledTimes(1);
+      expect(mockProvider1.sendLog).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "kept" }),
+        SDK_SKIP_PIPELINE,
+      );
+      expect(mockProvider1.sendError).not.toHaveBeenCalled();
+    });
   });
 
   describe("integration", () => {

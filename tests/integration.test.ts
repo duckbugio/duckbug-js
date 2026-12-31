@@ -487,5 +487,80 @@ describe("DuckBug Integration Tests", () => {
 
       expect(mockFetch).toHaveBeenCalledTimes(10);
     });
+
+    it("flushes async beforeSend with session and Firefox stack", async () => {
+      const provider = new DuckBugProvider({
+        dsn: INGEST_DSN,
+        transport: {
+          maxRetries: 0,
+          fetchImpl: mockFetch as unknown as typeof fetch,
+        },
+      });
+      sdk = new DuckSDK([provider], undefined, {
+        beforeSend: async (arg) => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return arg.event;
+        },
+      });
+      sdk.setScope({
+        session: { region: "eu-west", token: "secret-token" },
+      });
+
+      sdk.warn("ASYNC_SESSION_LOG", { ok: true });
+      const ffError = new Error("Firefox boom");
+      ffError.stack =
+        "submit@https://example.com/assets/app.js:73:11\nclick@https://example.com/assets/app.js:12:4";
+      sdk.quack("FIREFOX_ERR", ffError);
+
+      await sdk.flush();
+
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      const logCall = mockFetch.mock.calls.find((c) => c[0] === LOGS_URL);
+      const errCall = mockFetch.mock.calls.find((c) => c[0] === ERRORS_URL);
+      expect(logCall).toBeDefined();
+      expect(errCall).toBeDefined();
+
+      const logBody = JSON.parse(logCall?.[1]?.body as string);
+      expect(logBody.session).toEqual({
+        region: "eu-west",
+        token: "***",
+      });
+
+      const errBody = JSON.parse(errCall?.[1]?.body as string);
+      expect(errBody.session).toEqual({
+        region: "eu-west",
+        token: "***",
+      });
+      expect(errBody.file).toBe("https://example.com/assets/app.js");
+      expect(errBody.line).toBe(73);
+    });
+
+    it("flushes direct DuckBugProvider async beforeSend", async () => {
+      const provider = new DuckBugProvider({
+        dsn: INGEST_DSN,
+        beforeSend: async (arg) => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return arg.event;
+        },
+        transport: {
+          maxRetries: 0,
+          fetchImpl: mockFetch as unknown as typeof fetch,
+        },
+      });
+
+      provider.sendLog({
+        time: Date.now(),
+        level: logLevel.INFO,
+        message: "DIRECT_ASYNC_LOG",
+        session: { id: "s1", password: "pw" },
+      });
+
+      await provider.flush();
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
+      expect(body.message).toBe("DIRECT_ASYNC_LOG");
+      expect(body.session).toEqual({ id: "s1", password: "***" });
+    });
   });
 });

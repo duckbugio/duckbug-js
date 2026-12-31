@@ -34,6 +34,80 @@ function tryJsonObjectFromMessage(message: string): IngestJsonValue | null {
   return null;
 }
 
+const ERROR_HEADER_PREFIX_RE = /^[A-Za-z_$][\w$]*:\s/;
+const PROTOCOL_HOST_ONLY_RE = /^[a-z][a-z0-9+.-]*:\/\/[^/]+$/i;
+const BARE_URL_FRAME_RE = /^((?:https?|file):\/\/.+):(\d+):(\d+)$/i;
+
+function makeFrameLocation(
+  rawFile: string,
+  rawLine: string,
+): { file: string; line: number } | null {
+  const file = rawFile.trim().replace(/^file:\/\//, "").replace(/^\/+/, "");
+  if (!file) {
+    return null;
+  }
+  return {
+    file,
+    line: Number.parseInt(rawLine, 10),
+  };
+}
+
+function parseStackFrame(
+  lineStr: string,
+): { file: string; line: number } | null {
+  const trimmed = lineStr.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  // V8 / Node / Chrome: "at fn (file:line:col)" or "at file:line:col"
+  if (trimmed.startsWith("at ")) {
+    const parenMatch = trimmed.match(/\(([^)]+):(\d+):(\d+)\)/);
+    if (parenMatch?.[1] && parenMatch[2]) {
+      return makeFrameLocation(parenMatch[1], parenMatch[2]);
+    }
+    const bareAtMatch = trimmed.match(/^at\s+(?:async\s+)?(.+?):(\d+):(\d+)$/);
+    if (bareAtMatch?.[1] && bareAtMatch[2]) {
+      return makeFrameLocation(bareAtMatch[1], bareAtMatch[2]);
+    }
+    const fallbackAtMatch = trimmed.match(/([^:()\s]+):(\d+):(\d+)/);
+    if (fallbackAtMatch?.[1] && fallbackAtMatch[2]) {
+      return makeFrameLocation(fallbackAtMatch[1], fallbackAtMatch[2]);
+    }
+    return null;
+  }
+
+  // Firefox / Safari (SpiderMonkey / JavaScriptCore): "fn@url:line:col" or "@url:line:col"
+  const atSignIndex = trimmed.indexOf("@");
+  if (atSignIndex !== -1) {
+    const prefix = trimmed.slice(0, atSignIndex);
+    if (!ERROR_HEADER_PREFIX_RE.test(prefix)) {
+      const location = trimmed.slice(atSignIndex + 1).trim();
+      const fullMatch = location.match(/^(.+):(\d+):(\d+)$/);
+      if (fullMatch?.[1] && fullMatch[2]) {
+        return makeFrameLocation(fullMatch[1], fullMatch[2]);
+      }
+      const lineOnlyMatch = location.match(/^(.+):(\d+)$/);
+      if (
+        lineOnlyMatch?.[1] &&
+        lineOnlyMatch[2] &&
+        !PROTOCOL_HOST_ONLY_RE.test(lineOnlyMatch[1])
+      ) {
+        return makeFrameLocation(lineOnlyMatch[1], lineOnlyMatch[2]);
+      }
+    }
+    return null;
+  }
+
+  // Bare URL frame (e.g. anonymous Safari/JSC stack): "https://example.com/app.js:42:10"
+  const bareUrlMatch = trimmed.match(BARE_URL_FRAME_RE);
+  if (bareUrlMatch?.[1] && bareUrlMatch[2]) {
+    return makeFrameLocation(bareUrlMatch[1], bareUrlMatch[2]);
+  }
+
+  return null;
+}
+
 function parseStacktrace(stack: string | undefined): {
   file: string;
   line: number;
@@ -46,27 +120,12 @@ function parseStacktrace(stack: string | undefined): {
   if (stack) {
     const stackLines = stack.split("\n");
 
-    let firstStackLineWithFile = null;
-    for (let i = 1; i < stackLines.length; i++) {
-      const lineStr = stackLines[i];
-      if (
-        lineStr.indexOf("at ") !== -1 &&
-        (lineStr.indexOf(":") !== -1 || lineStr.indexOf("(") !== -1)
-      ) {
-        firstStackLineWithFile = lineStr;
+    for (const lineStr of stackLines) {
+      const parsedFrame = parseStackFrame(lineStr);
+      if (parsedFrame) {
+        file = parsedFrame.file;
+        line = parsedFrame.line;
         break;
-      }
-    }
-
-    if (firstStackLineWithFile) {
-      const match =
-        firstStackLineWithFile.match(/\(([^)]+):(\d+):(\d+)\)/) ||
-        firstStackLineWithFile.match(/at\s+.*?\(([^)]+):(\d+):(\d+)\)/) ||
-        firstStackLineWithFile.match(/([^:()\s]+):(\d+):(\d+)/);
-
-      if (match?.[1]) {
-        file = match[1].replace(/^file:\/\//, "").replace(/^\/+/, "");
-        line = parseInt(match[2] || "0", 10);
       }
     }
 

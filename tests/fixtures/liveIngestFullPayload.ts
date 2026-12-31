@@ -22,8 +22,6 @@ export function liveIngestSharedMetadata(time: number): IngestSharedMetadata {
       suite: "duckbugLiveIngestEnv",
       timeIso: new Date(time).toISOString(),
       flags: { fullPayload: true },
-      /** Session-shaped data lives under `context` — ingest API returns 400 on top-level `session`. */
-      sessionStub: { region: "test" },
     },
     ip: "203.0.113.10",
     url: "https://example.test/api/live-ingest",
@@ -35,6 +33,7 @@ export function liveIngestSharedMetadata(time: number): IngestSharedMetadata {
     queryParams: { source: "bun-test", case: "full" },
     bodyParams: { kind: "synthetic" },
     cookies: { session_ref: "live-ingest-stub" },
+    session: { region: "test" },
     files: { attachment: "stub.txt" },
     env: { NODE_ENV: "test" },
     platform: "node",
