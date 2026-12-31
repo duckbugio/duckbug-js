@@ -11,6 +11,7 @@ import { DuckBugProvider } from "../src/DuckBug/DuckBugProvider";
 import { DuckSDK } from "../src/SDK/DuckSDK";
 import { logLevel } from "../src/SDK/LogLevel";
 import type { LogProviderConfig } from "../src/SDK/LogProviderConfig";
+import { SDK_IDENTITY } from "../src/sdkIdentity";
 
 const INGEST_DSN = "https://api.duckbug.test/ingest/demo:secretkey";
 const LOGS_URL = `${new URL(INGEST_DSN).origin}/ingest/demo:secretkey/logs`;
@@ -426,7 +427,7 @@ describe("DuckBug Integration Tests", () => {
           level: logLevel.WARN,
           message: "DATA_INTEGRITY_TEST",
           platform: "node",
-          sdk: { name: "@duckbug/js", version: "0.1.3" },
+          sdk: { ...SDK_IDENTITY },
           context: testData,
           eventId: expect.any(String),
         }),

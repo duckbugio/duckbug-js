@@ -26,6 +26,7 @@
     "build": "rslib build",
     "check": "bun run lint && bun run typecheck && bun test",
     "lint": "bunx biome ci",
+    "prepack": "rslib build",
     "prepare": "husky",
     "test": "bun test",
     "typecheck": "tsc --noEmit -p tsconfig.json",
