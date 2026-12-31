@@ -77,6 +77,13 @@ function parseStackFrame(
     return null;
   }
 
+  // Bare URL frame (e.g. anonymous Safari/JSC stack): "https://example.com/app.js:42:10"
+  // Checked before "@" parsing so URLs containing "@" in their path (e.g. /@vite/ or /@scope/) are not truncated.
+  const bareUrlMatch = trimmed.match(BARE_URL_FRAME_RE);
+  if (bareUrlMatch?.[1] && bareUrlMatch[2]) {
+    return makeFrameLocation(bareUrlMatch[1], bareUrlMatch[2]);
+  }
+
   // Firefox / Safari (SpiderMonkey / JavaScriptCore): "fn@url:line:col" or "@url:line:col"
   const atSignIndex = trimmed.indexOf("@");
   if (atSignIndex !== -1) {
@@ -97,12 +104,6 @@ function parseStackFrame(
       }
     }
     return null;
-  }
-
-  // Bare URL frame (e.g. anonymous Safari/JSC stack): "https://example.com/app.js:42:10"
-  const bareUrlMatch = trimmed.match(BARE_URL_FRAME_RE);
-  if (bareUrlMatch?.[1] && bareUrlMatch[2]) {
-    return makeFrameLocation(bareUrlMatch[1], bareUrlMatch[2]);
   }
 
   return null;

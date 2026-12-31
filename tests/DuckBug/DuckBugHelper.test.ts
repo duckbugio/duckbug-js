@@ -312,6 +312,42 @@ describe("DuckBugHelper", () => {
       expect(result.line).toBe(55);
     });
 
+    it("should parse Safari bare URL frames containing @ in path", () => {
+      const cases = [
+        {
+          stack: "http://localhost:5173/@vite/client:42:10",
+          file: "http://localhost:5173/@vite/client",
+          line: 42,
+        },
+        {
+          stack:
+            "https://app.example.com/node_modules/@duckbug/js/index.js:88:12",
+          file: "https://app.example.com/node_modules/@duckbug/js/index.js",
+          line: 88,
+        },
+        {
+          stack: "https://cdn.example.com/pkg@1.0.0/app.js:12:3",
+          file: "https://cdn.example.com/pkg@1.0.0/app.js",
+          line: 12,
+        },
+        {
+          stack: "file:///Users/dev/@scope/app.js:15:4",
+          file: "Users/dev/@scope/app.js",
+          line: 15,
+        },
+      ];
+
+      for (const tc of cases) {
+        const error = new Error("Safari bare URL with @");
+        error.stack = tc.stack;
+
+        const result = parseError(error);
+
+        expect(result.file).toBe(tc.file);
+        expect(result.line).toBe(tc.line);
+      }
+    });
+
     it("should normalize file:// URLs in Firefox/Safari stacktraces", () => {
       const error = new Error("File URL Firefox");
       error.stack = "main@file:///Users/dev/app.js:33:5";
