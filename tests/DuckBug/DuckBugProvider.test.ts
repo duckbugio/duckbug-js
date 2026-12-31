@@ -119,6 +119,32 @@ describe("DuckBugProvider", () => {
         }),
       );
     });
+
+    it("should handle circular objects and Error instances safely", () => {
+      spyOn(Date, "now").mockReturnValue(54321);
+
+      const circular: Record<string, unknown> = { a: 1 };
+      circular.self = circular;
+      provider.error(circular);
+
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.ERROR,
+          message: '{"a":1,"self":"[Circular]"}',
+        }),
+      );
+
+      provider.error(new Error("boom"));
+
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.ERROR,
+          message: "Error: boom",
+        }),
+      );
+    });
   });
 
   describe("log", () => {

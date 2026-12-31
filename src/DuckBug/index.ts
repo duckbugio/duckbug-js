@@ -5,6 +5,7 @@ export type {
   DuckBugTransportConfig,
 } from "./DuckBugConfig";
 export { DuckBugProvider } from "./DuckBugProvider";
+export { DEFAULT_TRANSPORT_TIMEOUT_MS } from "./DuckBugService";
 export { ensureEventId } from "./ensureEventId";
 export type { FinalizeIngestOptions } from "./finalizeIngestEvent";
 export { finalizeIngestEvent } from "./finalizeIngestEvent";

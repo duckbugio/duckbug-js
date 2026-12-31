@@ -13,6 +13,7 @@ import type { DuckBugConfig } from "./DuckBugConfig";
 import { processError } from "./DuckBugHelper";
 import { DuckBugService } from "./DuckBugService";
 import { finalizeIngestEvent } from "./finalizeIngestEvent";
+import { formatUnknownValue } from "./safeJsonStringify";
 
 export class DuckBugProvider implements Provider {
   service: DuckBugService;
@@ -23,8 +24,11 @@ export class DuckBugProvider implements Provider {
     this.service = new DuckBugService(config);
   }
 
-  static fromDSN(dsn: string): DuckBugProvider {
-    return new DuckBugProvider({ dsn });
+  static fromDSN(
+    dsn: string,
+    options?: Omit<DuckBugConfig, "dsn">,
+  ): DuckBugProvider {
+    return new DuckBugProvider({ ...options, dsn });
   }
 
   /** Drains the ingest transport queue; safe to call multiple times. */
@@ -158,11 +162,7 @@ export class DuckBugProvider implements Provider {
   }
 
   private convertArgsToString(...args: unknown[]): string {
-    return args
-      .map((arg) =>
-        typeof arg === "object" ? JSON.stringify(arg) : String(arg),
-      )
-      .join(" ");
+    return args.map((arg) => formatUnknownValue(arg)).join(" ");
   }
 
   private getTimeStamp(): number {

@@ -1,3 +1,4 @@
+import { formatUnknownValue } from "../DuckBug/safeJsonStringify";
 import type { DuckSDK } from "../SDK/DuckSDK";
 
 export type NodeGlobalErrorIntegrationOptions = {
@@ -19,11 +20,7 @@ export function registerNodeGlobalErrorHandlers(
 
   const onRejection = (reason: unknown) => {
     const err =
-      reason instanceof Error
-        ? reason
-        : new Error(
-            typeof reason === "string" ? reason : JSON.stringify(reason),
-          );
+      reason instanceof Error ? reason : new Error(formatUnknownValue(reason));
     options.duck.quack(rejectionTag, err);
     void options.duck.flush();
   };
