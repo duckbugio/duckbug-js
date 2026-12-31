@@ -150,11 +150,7 @@ function cloneValue(
         out[k] = isSensitive(k, extraSensitive) ? MASK : UNSERIALIZABLE;
         continue;
       }
-      if (
-        v === undefined ||
-        typeof v === "function" ||
-        typeof v === "symbol"
-      ) {
+      if (v === undefined || typeof v === "function" || typeof v === "symbol") {
         continue;
       }
       if (isSensitive(k, extraSensitive)) {
