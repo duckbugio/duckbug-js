@@ -42,7 +42,10 @@ function makeFrameLocation(
   rawFile: string,
   rawLine: string,
 ): { file: string; line: number } | null {
-  const file = rawFile.trim().replace(/^file:\/\//, "").replace(/^\/+/, "");
+  const file = rawFile
+    .trim()
+    .replace(/^file:\/\//, "")
+    .replace(/^\/+/, "");
   if (!file) {
     return null;
   }

@@ -537,12 +537,12 @@ describe("DuckSDK", () => {
       let call = 0;
       sdk = new DuckSDK(providers, undefined, {
         beforeSend: async (arg) => {
-          call++;
+          const currentCall = ++call;
           await new Promise((resolve) => setTimeout(resolve, 5));
-          if (call === 1) {
+          if (currentCall === 1) {
             return null;
           }
-          if (call === 2) {
+          if (currentCall === 2) {
             throw new Error("beforeSend failed");
           }
           return arg.event;
