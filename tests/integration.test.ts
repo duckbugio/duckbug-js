@@ -152,6 +152,88 @@ describe("DuckBug Integration Tests", () => {
       expect(logCall?.[1]?.body).not.toContain("super-secret");
     });
 
+    it("should mask sensitive tokens and headers from console.error and console.warn by default", async () => {
+      sdk = new DuckSDK([duckBugProvider]);
+
+      console.error("x", {
+        token: "secret-error-token",
+        "x-api-key": "secret-error-api-key",
+        safe: "ok",
+      });
+      console.warn("w", {
+        token: "secret-warn-token",
+        "x-auth-token": "secret-warn-auth-token",
+        "set-cookie": "sid=secret-warn-cookie",
+      });
+      console.error(["a", "b"]);
+
+      await sdk.flush();
+
+      expect(mockFetch).toHaveBeenCalledTimes(3);
+
+      const errorRaw = mockFetch.mock.calls[0][1]?.body as string;
+      const warnRaw = mockFetch.mock.calls[1][1]?.body as string;
+      const arrayRaw = mockFetch.mock.calls[2][1]?.body as string;
+
+      expect(errorRaw).not.toContain("secret-error-token");
+      expect(errorRaw).not.toContain("secret-error-api-key");
+      expect(warnRaw).not.toContain("secret-warn-token");
+      expect(warnRaw).not.toContain("secret-warn-auth-token");
+      expect(warnRaw).not.toContain("secret-warn-cookie");
+
+      const errorBody = JSON.parse(errorRaw);
+      expect(errorBody.level).toBe(logLevel.ERROR);
+      expect(errorBody.message).toBe("x");
+      expect(errorBody.context).toEqual({
+        token: "***",
+        "x-api-key": "***",
+        safe: "ok",
+      });
+
+      const warnBody = JSON.parse(warnRaw);
+      expect(warnBody.level).toBe(logLevel.WARN);
+      expect(warnBody.message).toBe("w");
+      expect(warnBody.context).toEqual({
+        token: "***",
+        "x-auth-token": "***",
+        "set-cookie": "***",
+      });
+
+      const arrayBody = JSON.parse(arrayRaw);
+      expect(arrayBody.level).toBe(logLevel.ERROR);
+      expect(arrayBody.message).toBe("[Array]");
+      expect(arrayBody.context).toEqual(["a", "b"]);
+    });
+
+    it("should mask x-api-key, x-auth-token, and set-cookie headers in sent events", async () => {
+      sdk = new DuckSDK([duckBugProvider]);
+      sdk.setScope({
+        headers: {
+          "x-api-key": "header-api-secret",
+          "X-Auth-Token": "header-auth-secret",
+          "Set-Cookie": "sid=header-cookie-secret; HttpOnly",
+          "content-type": "application/json",
+        },
+      });
+
+      sdk.error("REQUEST_FAILED", { ok: true });
+      await sdk.flush();
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const rawBody = mockFetch.mock.calls[0][1]?.body as string;
+      expect(rawBody).not.toContain("header-api-secret");
+      expect(rawBody).not.toContain("header-auth-secret");
+      expect(rawBody).not.toContain("header-cookie-secret");
+
+      const parsedBody = JSON.parse(rawBody);
+      expect(parsedBody.headers).toEqual({
+        "x-api-key": "***",
+        "X-Auth-Token": "***",
+        "Set-Cookie": "***",
+        "content-type": "application/json",
+      });
+    });
+
     it("should handle quack method for error reporting", async () => {
       sdk = new DuckSDK([duckBugProvider]);
 

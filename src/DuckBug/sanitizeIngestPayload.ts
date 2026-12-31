@@ -5,8 +5,11 @@ const DEFAULT_SENSITIVE_KEYS = new Set([
   "password",
   "token",
   "api_key",
+  "x_api_key",
+  "x_auth_token",
   "authorization",
   "cookie",
+  "set_cookie",
   "session",
   "secret",
 ]);

@@ -44,7 +44,7 @@ export class LogProvider {
       this.originalConsole.error.apply(console, args);
 
       this.callPlugins((plugin) => {
-        plugin.error(args);
+        plugin.error(...args);
       });
     };
   }
@@ -54,7 +54,7 @@ export class LogProvider {
       this.originalConsole.log.apply(console, args);
 
       this.callPlugins((plugin) => {
-        plugin.log(args);
+        plugin.log(...args);
       });
     };
   }
@@ -64,7 +64,7 @@ export class LogProvider {
       this.originalConsole.warn.apply(console, args);
 
       this.callPlugins((plugin) => {
-        plugin.warn(args);
+        plugin.warn(...args);
       });
     };
   }

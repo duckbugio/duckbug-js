@@ -208,40 +208,33 @@ describe("LogProvider", () => {
       console.log("test message", "context");
 
       expect(mockProvider1.log).toHaveBeenCalledTimes(1);
-      expect(mockProvider1.log).toHaveBeenCalledWith([
-        "test message",
-        "context",
-      ]);
+      expect(mockProvider1.log).toHaveBeenCalledWith("test message", "context");
       expect(mockProvider2.log).toHaveBeenCalledTimes(1);
-      expect(mockProvider2.log).toHaveBeenCalledWith([
-        "test message",
-        "context",
-      ]);
+      expect(mockProvider2.log).toHaveBeenCalledWith("test message", "context");
     });
 
     it("should handle single argument", () => {
       console.log("single argument");
 
-      expect(mockProvider1.log).toHaveBeenCalledWith(["single argument"]);
-      expect(mockProvider2.log).toHaveBeenCalledWith(["single argument"]);
+      expect(mockProvider1.log).toHaveBeenCalledWith("single argument");
+      expect(mockProvider2.log).toHaveBeenCalledWith("single argument");
     });
 
     it("should handle no arguments", () => {
       console.log();
 
-      expect(mockProvider1.log).toHaveBeenCalledWith([]);
-      expect(mockProvider2.log).toHaveBeenCalledWith([]);
+      expect(mockProvider1.log).toHaveBeenCalledTimes(1);
+      expect(mockProvider1.log).toHaveBeenCalledWith();
+      expect(mockProvider2.log).toHaveBeenCalledTimes(1);
+      expect(mockProvider2.log).toHaveBeenCalledWith();
     });
 
     it("should handle multiple arguments", () => {
       console.log("arg1", "arg2", "arg3", { obj: "value" });
 
-      expect(mockProvider1.log).toHaveBeenCalledWith([
-        "arg1",
-        "arg2",
-        "arg3",
-        { obj: "value" },
-      ]);
+      expect(mockProvider1.log).toHaveBeenCalledWith("arg1", "arg2", "arg3", {
+        obj: "value",
+      });
     });
   });
 
@@ -284,26 +277,24 @@ describe("LogProvider", () => {
       console.warn("warning message", "context");
 
       expect(mockProvider1.warn).toHaveBeenCalledTimes(1);
-      expect(mockProvider1.warn).toHaveBeenCalledWith([
+      expect(mockProvider1.warn).toHaveBeenCalledWith(
         "warning message",
         "context",
-      ]);
+      );
       expect(mockProvider2.warn).toHaveBeenCalledTimes(1);
-      expect(mockProvider2.warn).toHaveBeenCalledWith([
+      expect(mockProvider2.warn).toHaveBeenCalledWith(
         "warning message",
         "context",
-      ]);
+      );
     });
 
     it("should handle complex arguments", () => {
       const errorObj = new Error("Test error");
       console.warn("Warning:", errorObj, { metadata: "value" });
 
-      expect(mockProvider1.warn).toHaveBeenCalledWith([
-        "Warning:",
-        errorObj,
-        { metadata: "value" },
-      ]);
+      expect(mockProvider1.warn).toHaveBeenCalledWith("Warning:", errorObj, {
+        metadata: "value",
+      });
     });
   });
 
@@ -346,25 +337,33 @@ describe("LogProvider", () => {
       console.error("error message", "context");
 
       expect(mockProvider1.error).toHaveBeenCalledTimes(1);
-      expect(mockProvider1.error).toHaveBeenCalledWith([
+      expect(mockProvider1.error).toHaveBeenCalledWith(
         "error message",
         "context",
-      ]);
+      );
       expect(mockProvider2.error).toHaveBeenCalledTimes(1);
-      expect(mockProvider2.error).toHaveBeenCalledWith([
+      expect(mockProvider2.error).toHaveBeenCalledWith(
         "error message",
         "context",
-      ]);
+      );
     });
 
     it("should handle Error objects", () => {
       const error = new Error("Test error");
       console.error("Error occurred:", error);
 
-      expect(mockProvider1.error).toHaveBeenCalledWith([
+      expect(mockProvider1.error).toHaveBeenCalledWith(
         "Error occurred:",
         error,
-      ]);
+      );
+    });
+
+    it("should forward message and object arguments separately", () => {
+      const payload = { token: "secret-token" };
+      console.error("x", payload);
+
+      expect(mockProvider1.error).toHaveBeenCalledWith("x", payload);
+      expect(mockProvider2.error).toHaveBeenCalledWith("x", payload);
     });
   });
 
@@ -413,7 +412,7 @@ describe("LogProvider", () => {
       new LogProvider([mockProvider1], config);
       console.log("single provider test");
 
-      expect(mockProvider1.log).toHaveBeenCalledWith(["single provider test"]);
+      expect(mockProvider1.log).toHaveBeenCalledWith("single provider test");
     });
   });
 
@@ -459,7 +458,7 @@ describe("LogProvider", () => {
 
       obj.method("context test");
 
-      expect(mockProvider1.log).toHaveBeenCalledWith(["context test"]);
+      expect(mockProvider1.log).toHaveBeenCalledWith("context test");
     });
 
     it("should work with console method references", () => {
@@ -476,7 +475,7 @@ describe("LogProvider", () => {
       const warnMethod = console.warn;
       warnMethod("reference test");
 
-      expect(mockProvider1.warn).toHaveBeenCalledWith(["reference test"]);
+      expect(mockProvider1.warn).toHaveBeenCalledWith("reference test");
     });
   });
 });

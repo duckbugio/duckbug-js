@@ -17,6 +17,49 @@ describe("sanitizeIngestPayload", () => {
     });
   });
 
+  it("masks default sensitive headers regardless of casing", () => {
+    const input = {
+      time: 1,
+      level: "INFO",
+      message: "req",
+      headers: {
+        authorization: "Bearer auth-secret",
+        cookie: "session=cookie-secret",
+        "x-api-key": "api-key-secret",
+        "X-API-Key": "api-key-upper-secret",
+        "x-auth-token": "auth-token-secret",
+        "X-Auth-Token": "auth-token-upper-secret",
+        "set-cookie": "sid=set-cookie-secret; HttpOnly",
+        "Set-Cookie": ["sid=array-cookie-secret; HttpOnly"],
+        "content-type": "application/json",
+        "x-request-id": "req-123",
+      },
+    };
+    const out = sanitizeIngestPayload(input);
+    expect(out.headers).toEqual({
+      authorization: "***",
+      cookie: "***",
+      "x-api-key": "***",
+      "X-API-Key": "***",
+      "x-auth-token": "***",
+      "X-Auth-Token": "***",
+      "set-cookie": "***",
+      "Set-Cookie": "***",
+      "content-type": "application/json",
+      "x-request-id": "req-123",
+    });
+
+    const serialized = JSON.stringify(out);
+    expect(serialized).not.toContain("auth-secret");
+    expect(serialized).not.toContain("cookie-secret");
+    expect(serialized).not.toContain("api-key-secret");
+    expect(serialized).not.toContain("api-key-upper-secret");
+    expect(serialized).not.toContain("auth-token-secret");
+    expect(serialized).not.toContain("auth-token-upper-secret");
+    expect(serialized).not.toContain("set-cookie-secret");
+    expect(serialized).not.toContain("array-cookie-secret");
+  });
+
   it("honors extra sensitive key names", () => {
     const input = { a: 1, mySecret: "hide" };
     const out = sanitizeIngestPayload(input, ["mySecret"]);

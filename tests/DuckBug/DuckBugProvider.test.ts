@@ -151,10 +151,10 @@ describe("DuckBugProvider", () => {
       });
     });
 
-    it("should unwrap LogProvider array args into message and sanitized context", () => {
+    it("should extract variadic console args into message and sanitized context", () => {
       spyOn(Date, "now").mockReturnValue(54321);
 
-      provider.log(["Login attempt", { password: "secret", user: "alice" }]);
+      provider.log("Login attempt", { password: "secret", user: "alice" });
       expect(mockService.sendLog).toHaveBeenLastCalledWith(
         expect.objectContaining({
           time: 54321,
@@ -164,7 +164,7 @@ describe("DuckBugProvider", () => {
         }),
       );
 
-      provider.warn([{ api_key: "key-123" }, "Rate limited"]);
+      provider.warn({ api_key: "key-123" }, "Rate limited");
       expect(mockService.sendLog).toHaveBeenLastCalledWith(
         expect.objectContaining({
           time: 54321,
@@ -174,7 +174,7 @@ describe("DuckBugProvider", () => {
         }),
       );
 
-      provider.error([{ token: "tok-123" }]);
+      provider.error({ token: "tok-123" });
       expect(mockService.sendLog).toHaveBeenLastCalledWith(
         expect.objectContaining({
           time: 54321,
@@ -184,7 +184,7 @@ describe("DuckBugProvider", () => {
         }),
       );
 
-      provider.log([["a", "b"]]);
+      provider.log(["a", "b"]);
       expect(mockService.sendLog).toHaveBeenLastCalledWith(
         expect.objectContaining({
           time: 54321,
@@ -193,6 +193,42 @@ describe("DuckBugProvider", () => {
           context: ["a", "b"],
         }),
       );
+
+      provider.error([{ token: "tok-in-array" }]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.ERROR,
+          message: "[Array]",
+          context: [{ token: "***" }],
+        }),
+      );
+    });
+
+    it("should mask x-api-key, x-auth-token, and set-cookie headers before sending", () => {
+      provider.sendLog({
+        time: 54321,
+        level: logLevel.INFO,
+        message: "HTTP request",
+        headers: {
+          "x-api-key": "secret-api-key",
+          "X-Auth-Token": "secret-auth-token",
+          "Set-Cookie": "sid=secret-cookie",
+          "content-type": "application/json",
+        },
+      });
+
+      const sent = mockService.sendLog.mock.calls.at(-1)?.[0];
+      expect(sent.headers).toEqual({
+        "x-api-key": "***",
+        "X-Auth-Token": "***",
+        "Set-Cookie": "***",
+        "content-type": "application/json",
+      });
+      const serialized = JSON.stringify(sent);
+      expect(serialized).not.toContain("secret-api-key");
+      expect(serialized).not.toContain("secret-auth-token");
+      expect(serialized).not.toContain("secret-cookie");
     });
 
     it("should handle circular objects, null-prototype objects, and Error instances safely", () => {
@@ -261,7 +297,7 @@ describe("DuckBugProvider", () => {
       const detailsCall = mockService.sendLog.mock.calls.at(-1)?.[0];
       expect(detailsCall.context).toBeUndefined();
 
-      provider.log(["", "details", { a: 1 }]);
+      provider.log("", "details", { a: 1 });
       expect(mockService.sendLog).toHaveBeenLastCalledWith(
         expect.objectContaining({
           time: 54321,
@@ -271,7 +307,7 @@ describe("DuckBugProvider", () => {
         }),
       );
 
-      provider.log(["", { a: 1, password: "secret" }]);
+      provider.log("", { a: 1, password: "secret" });
       expect(mockService.sendLog).toHaveBeenLastCalledWith(
         expect.objectContaining({
           time: 54321,
