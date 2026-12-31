@@ -19,6 +19,7 @@ import { safeToString } from "./safeJsonStringify";
 export class DuckBugProvider implements Provider {
   service: DuckBugService;
   private readonly ingestConfig: DuckBugConfig;
+  private readonly pendingBeforeSend = new Set<Promise<void>>();
 
   constructor(config: DuckBugConfig) {
     this.ingestConfig = config;
@@ -32,9 +33,12 @@ export class DuckBugProvider implements Provider {
     return new DuckBugProvider({ ...options, dsn });
   }
 
-  /** Drains the ingest transport queue; safe to call multiple times. */
-  flush(): Promise<void> {
-    return this.service.flush();
+  /** Drains pending `beforeSend` hooks and the ingest transport queue; safe to call multiple times. */
+  async flush(): Promise<void> {
+    while (this.pendingBeforeSend.size > 0) {
+      await Promise.all([...this.pendingBeforeSend]);
+    }
+    await this.service.flush();
   }
 
   sendLog(event: DuckBugLogEvent, meta?: SendEventMeta): void {
@@ -43,7 +47,7 @@ export class DuckBugProvider implements Provider {
       return;
     }
     if (this.ingestConfig.beforeSend) {
-      void this.sendLogAsync(event, meta);
+      this.trackPendingBeforeSend(this.sendLogAsync(event, meta));
       return;
     }
     const prepared = finalizeIngestEvent(event, {
@@ -59,7 +63,7 @@ export class DuckBugProvider implements Provider {
       return;
     }
     if (this.ingestConfig.beforeSend) {
-      void this.sendErrorAsync(event, meta);
+      this.trackPendingBeforeSend(this.sendErrorAsync(event, meta));
       return;
     }
     const prepared = finalizeIngestEvent(event, {
@@ -67,6 +71,14 @@ export class DuckBugProvider implements Provider {
       stripSections: this.ingestConfig.stripSections,
     });
     this.service.sendError(prepared);
+  }
+
+  private trackPendingBeforeSend(task: Promise<void>): void {
+    const settled = task.catch(() => undefined);
+    const tracked: Promise<void> = settled.finally(() => {
+      this.pendingBeforeSend.delete(tracked);
+    });
+    this.pendingBeforeSend.add(tracked);
   }
 
   private async sendLogAsync(

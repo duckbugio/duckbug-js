@@ -1,3 +1,4 @@
+import type { DuckBugErrorEvent, DuckBugLogEvent } from "../contract";
 import { safeToString } from "./safeJsonStringify";
 
 /** Default sensitive field names per duckbug-sdk-spec docs/03-privacy-and-delivery.md */
@@ -13,6 +14,60 @@ const DEFAULT_SENSITIVE_KEYS = new Set([
   "session",
   "secret",
 ]);
+
+/**
+ * Top-level contract fields from error-event and log-event schemas.
+ * Never replaced with the mask string at the root level (e.g. `session` must
+ * remain an object map); masking applies inside their values instead.
+ */
+const TOP_LEVEL_CONTRACT_FIELD_MAP: Record<
+  keyof DuckBugErrorEvent | keyof DuckBugLogEvent,
+  true
+> = {
+  eventId: true,
+  fingerprint: true,
+  time: true,
+  level: true,
+  message: true,
+  exception: true,
+  stacktrace: true,
+  stacktraceAsString: true,
+  file: true,
+  line: true,
+  dTags: true,
+  context: true,
+  ip: true,
+  url: true,
+  method: true,
+  headers: true,
+  queryParams: true,
+  bodyParams: true,
+  cookies: true,
+  session: true,
+  files: true,
+  env: true,
+  platform: true,
+  release: true,
+  environment: true,
+  dist: true,
+  serverName: true,
+  service: true,
+  requestId: true,
+  transaction: true,
+  traceId: true,
+  spanId: true,
+  handled: true,
+  mechanism: true,
+  sdk: true,
+  user: true,
+  runtime: true,
+  breadcrumbs: true,
+  extra: true,
+};
+
+const TOP_LEVEL_CONTRACT_FIELDS = new Set<string>(
+  Object.keys(TOP_LEVEL_CONTRACT_FIELD_MAP),
+);
 
 const MASK = "***";
 const MAX_CLONE_DEPTH = 20;
@@ -146,17 +201,19 @@ function cloneValue(
     const out: Record<string, unknown> = {};
     const record = value as Record<string, unknown>;
     for (const k of keys) {
+      const preserveTopLevel = depth === 0 && TOP_LEVEL_CONTRACT_FIELDS.has(k);
       let v: unknown;
       try {
         v = record[k];
       } catch {
-        out[k] = isSensitive(k, extraSensitive) ? MASK : UNSERIALIZABLE;
+        const sensitive = !preserveTopLevel && isSensitive(k, extraSensitive);
+        out[k] = sensitive ? MASK : UNSERIALIZABLE;
         continue;
       }
       if (v === undefined || typeof v === "function" || typeof v === "symbol") {
         continue;
       }
-      if (isSensitive(k, extraSensitive)) {
+      if (!preserveTopLevel && isSensitive(k, extraSensitive)) {
         out[k] = MASK;
       } else {
         const cloned = cloneValue(v, extraSensitive, depth + 1, ancestors);

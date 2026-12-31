@@ -148,7 +148,8 @@ duck.setScope({
   environment: process.env.NODE_ENV ?? "development",
   service: "checkout-api",
   fingerprint: "checkout-api-default",
-  // Prefer nesting session-like data under context; top-level `session` may be rejected by ingest.
+  // Sensitive keys inside `session` (such as `token` or `password`) are masked automatically.
+  session: { region: "eu-west" },
   context: { deployment: "eu-west" },
 });
 
@@ -233,7 +234,7 @@ new Duck(
 - `quack(tag, error)`: branded manual error capture; tag is sent as `dTags`, message comes from `error.message`
 - `captureException(error, tag?)`: idiomatic alias for `quack` (default tag `error`)
 - `setScope(partial)`: merge shared metadata into subsequent events
-- `flush()`: await transport drains on providers that implement `flush` (for example `DuckBugProvider`)
+- `flush()`: await pending async `beforeSend` hooks and transport drains on providers that implement `flush` (for example `DuckBugProvider`)
 
 Each captured log/error gets a UUID `eventId` when omitted (idempotency / retries).
 

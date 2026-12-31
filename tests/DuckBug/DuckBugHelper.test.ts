@@ -285,6 +285,188 @@ describe("DuckBugHelper", () => {
         content: "at a (a.js:1:1)",
       });
     });
+
+    it("should parse Firefox function@url:line:col stacktrace", () => {
+      const error = new Error("Firefox failure");
+      error.stack =
+        "checkout@https://shop.example.com/assets/app.js:42:10\nrun@https://shop.example.com/assets/app.js:18:5";
+
+      const result = processError(error, "firefox", 123);
+
+      expect(result.file).toBe("https://shop.example.com/assets/app.js");
+      expect(result.line).toBe(42);
+    });
+
+    it("should parse anonymous Firefox @url:line:col stacktrace", () => {
+      const error = new Error("Anon Firefox");
+      error.stack = "@https://shop.example.com/app.js:10:3";
+
+      const result = parseError(error);
+
+      expect(result.file).toBe("https://shop.example.com/app.js");
+      expect(result.line).toBe(10);
+    });
+
+    it("should parse Firefox stacktrace with port and scoped @ path", () => {
+      const error = new Error("Scoped URL");
+      error.stack =
+        "send@http://localhost:5173/node_modules/@duckbug/js/index.js:88:12";
+
+      const result = parseError(error);
+
+      expect(result.file).toBe(
+        "http://localhost:5173/node_modules/@duckbug/js/index.js",
+      );
+      expect(result.line).toBe(88);
+    });
+
+    it("should parse Safari stacktrace and skip native frames", () => {
+      const error = new Error("Safari failure");
+      error.stack =
+        "forEach@[native code]\nhandleClick@https://app.example.com/bundle.js:210:9\nglobal code@https://app.example.com/bundle.js:1:1";
+
+      const result = processError(error, "safari", 456);
+
+      expect(result.file).toBe("https://app.example.com/bundle.js");
+      expect(result.line).toBe(210);
+    });
+
+    it("should parse Safari bare URL frame without @", () => {
+      const error = new Error("Safari bare");
+      error.stack = "https://app.example.com/bundle.js:55:8";
+
+      const result = parseError(error);
+
+      expect(result.file).toBe("https://app.example.com/bundle.js");
+      expect(result.line).toBe(55);
+    });
+
+    it("should parse Safari bare URL frames containing @ in path", () => {
+      const cases = [
+        {
+          stack: "http://localhost:5173/@vite/client:42:10",
+          file: "http://localhost:5173/@vite/client",
+          line: 42,
+        },
+        {
+          stack:
+            "https://app.example.com/node_modules/@duckbug/js/index.js:88:12",
+          file: "https://app.example.com/node_modules/@duckbug/js/index.js",
+          line: 88,
+        },
+        {
+          stack: "https://cdn.example.com/pkg@1.0.0/app.js:12:3",
+          file: "https://cdn.example.com/pkg@1.0.0/app.js",
+          line: 12,
+        },
+        {
+          stack: "file:///Users/dev/@scope/app.js:15:4",
+          file: "Users/dev/@scope/app.js",
+          line: 15,
+        },
+      ];
+
+      for (const tc of cases) {
+        const error = new Error("Safari bare URL with @");
+        error.stack = tc.stack;
+
+        const result = parseError(error);
+
+        expect(result.file).toBe(tc.file);
+        expect(result.line).toBe(tc.line);
+      }
+    });
+
+    it("should normalize file:// URLs in Firefox/Safari stacktraces", () => {
+      const error = new Error("File URL Firefox");
+      error.stack = "main@file:///Users/dev/app.js:33:5";
+
+      const result = parseError(error);
+
+      expect(result.file).toBe("Users/dev/app.js");
+      expect(result.line).toBe(33);
+    });
+
+    it("should parse V8 bare URL frame without parentheses", () => {
+      const error = new Error("V8 URL");
+      error.stack =
+        "Error: V8 URL\n    at https://app.example.com/main.js:31:7";
+
+      const result = parseError(error);
+
+      expect(result.file).toBe("https://app.example.com/main.js");
+      expect(result.line).toBe(31);
+    });
+
+    it("should not misparse V8 error header containing @ and colons", () => {
+      const error = new Error("mail user@example.com:1:2");
+      error.stack =
+        "Error: mail user@example.com:1:2\n    at send (src/mail.ts:99:4)";
+
+      const result = parseError(error);
+
+      expect(result.file).toBe("src/mail.ts");
+      expect(result.line).toBe(99);
+    });
+
+    it("should prioritize V8 frames over multi-line error messages and spaced error names", () => {
+      const cases = [
+        {
+          stack:
+            "Error: Failed to connect\npostgres://user:pass@db.internal:5432\n    at connect (src/db.ts:15:7)",
+          file: "src/db.ts",
+          line: 15,
+        },
+        {
+          stack:
+            "Error: SSH failed\ndeploy@prod:22\n    at exec (src/ssh.ts:42:3)",
+          file: "src/ssh.ts",
+          line: 42,
+        },
+        {
+          stack:
+            "Error: Upstream failed\nhttps://api.example.com/v1:443:1\n    at request (src/client.ts:88:11)",
+          file: "src/client.ts",
+          line: 88,
+        },
+        {
+          stack:
+            "Custom Error: user@host:1:2\n    at handle (src/handler.ts:7:9)",
+          file: "src/handler.ts",
+          line: 7,
+        },
+      ];
+
+      for (const tc of cases) {
+        const error = new Error("V8 multiline regression");
+        error.stack = tc.stack;
+
+        const result = parseError(error);
+
+        expect(result.file).toBe(tc.file);
+        expect(result.line).toBe(tc.line);
+      }
+    });
+
+    it("should not misparse credential URLs as Firefox/Safari frames when no V8 frames exist", () => {
+      const messageOnlyError = new Error("DB error");
+      messageOnlyError.stack =
+        "Error: Failed to connect\npostgres://user:pass@db.internal:5432";
+
+      const messageOnlyResult = parseError(messageOnlyError);
+
+      expect(messageOnlyResult.file).toBe("unknown");
+      expect(messageOnlyResult.line).toBe(0);
+
+      const firefoxError = new Error("DB error");
+      firefoxError.stack =
+        "Error: Failed to connect\npostgres://user:pass@db.internal:5432\nconnect@https://app.example.com/db.js:24:8";
+
+      const firefoxResult = parseError(firefoxError);
+
+      expect(firefoxResult.file).toBe("https://app.example.com/db.js");
+      expect(firefoxResult.line).toBe(24);
+    });
   });
 
   describe("context parsing (via parseError)", () => {

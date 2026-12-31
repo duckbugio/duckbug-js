@@ -66,6 +66,116 @@ describe("sanitizeIngestPayload", () => {
     expect(out).toEqual({ a: 1, mySecret: "***" });
   });
 
+  it("preserves top-level session map and masks keys inside it", () => {
+    const input = {
+      time: 1,
+      level: "INFO",
+      message: "x",
+      session: {
+        region: "eu-west",
+        token: "tok-123",
+        password: "pw",
+        session: "nested-sid",
+      },
+      context: {
+        session: "ctx-sid",
+        ok: true,
+      },
+    };
+    const out = sanitizeIngestPayload(input);
+    expect(out.session).toEqual({
+      region: "eu-west",
+      token: "***",
+      password: "***",
+      session: "***",
+    });
+    expect(out.context).toEqual({
+      session: "***",
+      ok: true,
+    });
+  });
+
+  it("keeps top-level contract fields even with extraSensitiveKeys", () => {
+    const input = {
+      time: 1,
+      level: "INFO",
+      message: "x",
+      headers: { authorization: "Bearer x", "x-id": "1" },
+      user: { id: "u1", secretNote: "hide" },
+      context: { headers: "raw-headers", user: "alice" },
+    };
+    const out = sanitizeIngestPayload(input, [
+      "headers",
+      "user",
+      "secretNote",
+      "message",
+    ]);
+    expect(out.message).toBe("x");
+    expect(out.headers).toEqual({ authorization: "***", "x-id": "1" });
+    expect(out.user).toEqual({ id: "u1", secretNote: "***" });
+    expect(out.context).toEqual({ headers: "***", user: "***" });
+  });
+
+  it("handles circular refs, BigInt, toJSON, and throwing getters in session", () => {
+    const session: Record<string, unknown> = {
+      id: 99n,
+      token: "secret-token",
+      nested: {
+        toJSON() {
+          return { password: "pw", safe: "ok" };
+        },
+      },
+    };
+    session.self = session;
+    Object.defineProperty(session, "broken", {
+      enumerable: true,
+      get() {
+        throw new Error("getter failed");
+      },
+    });
+
+    const context: Record<string, unknown> = {};
+    Object.defineProperty(context, "session", {
+      enumerable: true,
+      get() {
+        throw new Error("nested session getter failed");
+      },
+    });
+
+    const out = sanitizeIngestPayload({
+      time: 1,
+      level: "INFO",
+      message: "x",
+      session,
+      context,
+    }) as Record<string, unknown>;
+
+    expect(out.session).toEqual({
+      id: "99",
+      token: "***",
+      nested: { password: "***", safe: "ok" },
+      self: "[Circular]",
+      broken: "[Unserializable]",
+    });
+    expect(out.context).toEqual({
+      session: "***",
+    });
+
+    const rootThrowingSession: Record<string, unknown> = {
+      time: 1,
+      level: "INFO",
+      message: "x",
+    };
+    Object.defineProperty(rootThrowingSession, "session", {
+      enumerable: true,
+      get() {
+        throw new Error("root session getter failed");
+      },
+    });
+    const outRoot = sanitizeIngestPayload(rootThrowingSession);
+    expect(outRoot.session).toBe("[Unserializable]");
+  });
+
   it("handles circular refs without throwing and keeps shared refs", () => {
     const shared = { ok: true };
     const circular: Record<string, unknown> = {

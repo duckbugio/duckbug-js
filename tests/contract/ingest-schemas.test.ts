@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
+import { finalizeIngestEvent } from "../../src/DuckBug/finalizeIngestEvent";
 import {
   buildFullLiveError,
   buildFullLiveLog,
@@ -96,6 +97,9 @@ describe("ingest JSON schemas (duckbug-sdk-spec)", () => {
         LIVE_TAG_BASE.length,
       );
       expect(validateError(payload)).toBe(true);
+      const finalized = finalizeIngestEvent(payload);
+      expect(finalized.session).toEqual({ region: "test" });
+      expect(validateError(finalized)).toBe(true);
     });
   });
 
@@ -144,6 +148,9 @@ describe("ingest JSON schemas (duckbug-sdk-spec)", () => {
         LIVE_TAG_BASE.length,
       );
       expect(validateLog(payload)).toBe(true);
+      const finalized = finalizeIngestEvent(payload);
+      expect(finalized.session).toEqual({ region: "test" });
+      expect(validateLog(finalized)).toBe(true);
     });
   });
 });

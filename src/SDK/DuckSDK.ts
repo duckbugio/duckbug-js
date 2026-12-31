@@ -49,6 +49,7 @@ export class DuckSDK {
   private readonly beforeSendHook?: DuckSDKOptions["beforeSend"];
   private readonly extraSensitiveKeys?: string[];
   private readonly stripSections?: StrippableIngestSection[];
+  private readonly pendingBeforeSend = new Set<Promise<void>>();
 
   constructor(
     providers: Array<Provider>,
@@ -68,16 +69,19 @@ export class DuckSDK {
   }
 
   /**
-   * Wait until queued ingest work finishes for providers that expose `flush`
-   * (e.g. {@link DuckBugProvider}).
+   * Wait until pending async `beforeSend` hooks finish and queued ingest work
+   * completes for providers that expose `flush` (e.g. {@link DuckBugProvider}).
    */
-  flush(): Promise<void> {
-    return Promise.all(
+  async flush(): Promise<void> {
+    while (this.pendingBeforeSend.size > 0) {
+      await Promise.all([...this.pendingBeforeSend]);
+    }
+    await Promise.all(
       this.providers.map((p) => {
         const f = (p as { flush?: () => void | Promise<void> }).flush;
         return f ? Promise.resolve(f.call(p)) : Promise.resolve();
       }),
-    ).then(() => undefined);
+    );
   }
 
   log(tag: string, payload?: DuckLogPayload) {
@@ -126,7 +130,7 @@ export class DuckSDK {
     const arg = { kind: "error" as const, event: finalized };
     const out = this.beforeSendHook(arg);
     if (isPromiseLike(out)) {
-      void out.then((resolved) => {
+      const task = Promise.resolve(out).then((resolved) => {
         const after = this.normalizeBeforeSendError(resolved, finalized);
         if (after === null) {
           return;
@@ -135,6 +139,7 @@ export class DuckSDK {
           p.sendError(after, { skipPrivacyPipeline: true });
         }
       });
+      this.trackPendingBeforeSend(task);
       return;
     }
     const after = this.normalizeBeforeSendError(out, finalized);
@@ -205,7 +210,7 @@ export class DuckSDK {
     const arg = { kind: "log" as const, event: finalized };
     const out = this.beforeSendHook(arg);
     if (isPromiseLike(out)) {
-      void out.then((resolved) => {
+      const task = Promise.resolve(out).then((resolved) => {
         const after = this.normalizeBeforeSendLog(resolved, finalized);
         if (after === null) {
           return;
@@ -214,6 +219,7 @@ export class DuckSDK {
           p.sendLog(after, { skipPrivacyPipeline: true });
         }
       });
+      this.trackPendingBeforeSend(task);
       return;
     }
     const after = this.normalizeBeforeSendLog(out, finalized);
@@ -223,6 +229,14 @@ export class DuckSDK {
     for (const p of this.providers) {
       p.sendLog(after, { skipPrivacyPipeline: true });
     }
+  }
+
+  private trackPendingBeforeSend(task: Promise<void>): void {
+    const settled = task.catch(() => undefined);
+    const tracked: Promise<void> = settled.finally(() => {
+      this.pendingBeforeSend.delete(tracked);
+    });
+    this.pendingBeforeSend.add(tracked);
   }
 
   private mergeScope<E extends DuckBugLogEvent | DuckBugErrorEvent>(
