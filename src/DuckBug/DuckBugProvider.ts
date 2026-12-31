@@ -13,7 +13,7 @@ import type { DuckBugConfig } from "./DuckBugConfig";
 import { processError } from "./DuckBugHelper";
 import { DuckBugService } from "./DuckBugService";
 import { finalizeIngestEvent } from "./finalizeIngestEvent";
-import { formatUnknownValue } from "./safeJsonStringify";
+import { safeToString } from "./safeJsonStringify";
 
 export class DuckBugProvider implements Provider {
   service: DuckBugService;
@@ -107,29 +107,22 @@ export class DuckBugProvider implements Provider {
   }
 
   warn(...args: unknown[]): void {
-    this.sendLog({
-      time: this.getTimeStamp(),
-      level: logLevel.WARN,
-      message: this.convertArgsToString(args[0]),
-      ...this.normalizedContextPayload(args.slice(1)),
-    });
+    this.sendConsoleLog(logLevel.WARN, args);
   }
 
   error(...args: unknown[]): void {
-    this.sendLog({
-      time: this.getTimeStamp(),
-      level: logLevel.ERROR,
-      message: this.convertArgsToString(args[0]),
-      ...this.normalizedContextPayload(args.slice(1)),
-    });
+    this.sendConsoleLog(logLevel.ERROR, args);
   }
 
   log(...args: unknown[]): void {
+    this.sendConsoleLog(logLevel.INFO, args);
+  }
+
+  private sendConsoleLog(level: LogLevel, rawArgs: unknown[]): void {
     this.sendLog({
       time: this.getTimeStamp(),
-      level: logLevel.INFO,
-      message: this.convertArgsToString(args[0]),
-      ...this.normalizedContextPayload(args.slice(1)),
+      level,
+      ...this.extractConsoleLogPayload(rawArgs),
     });
   }
 
@@ -161,8 +154,87 @@ export class DuckBugProvider implements Provider {
     return { context: { args: rest } as IngestJsonValue };
   }
 
-  private convertArgsToString(...args: unknown[]): string {
-    return args.map((arg) => formatUnknownValue(arg)).join(" ");
+  private formatErrorMessage(err: Error): string {
+    try {
+      const formatted = err.message ? `${err.name}: ${err.message}` : err.name;
+      return formatted || "[Error]";
+    } catch {
+      return safeToString(err);
+    }
+  }
+
+  private shortObjectMarker(value: object): string {
+    try {
+      if (Array.isArray(value)) {
+        return "[Array]";
+      }
+    } catch {
+      /* ignore proxy traps */
+    }
+    return "[Object]";
+  }
+
+  private extractConsoleLogPayload(rawArgs: unknown[]): {
+    message: string;
+    context?: DuckBugLogEvent["context"];
+  } {
+    // LogProvider invokes plugin.log/warn/error with the console args array as a single argument.
+    const args =
+      rawArgs.length === 1 && Array.isArray(rawArgs[0]) ? rawArgs[0] : rawArgs;
+
+    if (args.length === 0) {
+      return { message: "undefined" };
+    }
+
+    const [first, ...rest] = args;
+
+    if (typeof first === "string") {
+      return {
+        message: first,
+        ...this.normalizedContextPayload(rest),
+      };
+    }
+
+    if (first instanceof Error) {
+      return {
+        message: this.formatErrorMessage(first),
+        ...this.normalizedContextPayload(rest),
+      };
+    }
+
+    if (first === null || typeof first !== "object") {
+      return {
+        message: safeToString(first),
+        ...this.normalizedContextPayload(rest),
+      };
+    }
+
+    const stringIdx = args.findIndex(
+      (arg): arg is string => typeof arg === "string" && arg.length > 0,
+    );
+    if (stringIdx !== -1) {
+      const remaining = args.filter((_, i) => i !== stringIdx);
+      return {
+        message: args[stringIdx] as string,
+        ...this.normalizedContextPayload(remaining),
+      };
+    }
+
+    const errorIdx = args.findIndex(
+      (arg): arg is Error => arg instanceof Error,
+    );
+    if (errorIdx !== -1) {
+      const remaining = args.filter((_, i) => i !== errorIdx);
+      return {
+        message: this.formatErrorMessage(args[errorIdx] as Error),
+        ...this.normalizedContextPayload(remaining),
+      };
+    }
+
+    return {
+      message: this.shortObjectMarker(first),
+      ...this.normalizedContextPayload(args),
+    };
   }
 
   private getTimeStamp(): number {

@@ -195,4 +195,35 @@ describe("DuckBugService batch and retry", () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
     expect(body.context).toEqual({ a: 1, self: "[Circular]" });
   });
+
+  it("emits transport failure with 0 attempts instead of posting invalid JSON when payload serializes to undefined", async () => {
+    let failure: TransportFailureInfo | undefined;
+    const svc = new DuckBugService({
+      dsn: DSN,
+      transport: {
+        maxRetries: 2,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      },
+      onTransportError: (info) => {
+        failure = info;
+      },
+    });
+
+    const unserializableEvent = {
+      time: 1,
+      level: logLevel.INFO,
+      message: "bad-to-json",
+      toJSON() {
+        return undefined;
+      },
+    };
+
+    svc.sendLog(unserializableEvent);
+    await svc.flush();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(failure).toBeDefined();
+    expect(failure?.attempts).toBe(0);
+    expect(failure?.error).toBeInstanceOf(TypeError);
+  });
 });

@@ -1,6 +1,24 @@
 /**
- * Serializes a value to a JSON string without throwing on circular references or BigInt.
- * Intended for wire transport (`fetch` JSON body) and formatting fallbacks.
+ * Converts any value to a string without ever throwing (including null-prototype
+ * objects, broken `toString`/`Symbol.toPrimitive`, or throwing `Symbol.toStringTag`).
+ */
+export function safeToString(value: unknown): string {
+  try {
+    return String(value);
+  } catch {
+    try {
+      return Object.prototype.toString.call(value);
+    } catch {
+      return "[Unserializable]";
+    }
+  }
+}
+
+/**
+ * Serializes a value to a valid JSON string without throwing on circular references
+ * or BigInt. Intended for wire transport (`fetch` JSON body) and formatting fallbacks.
+ * Throws a `TypeError` when `JSON.stringify` produces `undefined` (e.g. top-level
+ * `undefined`, function, symbol, or `toJSON()` returning `undefined`).
  */
 export function safeJsonStringify(value: unknown): string {
   const ancestors: object[] = [];
@@ -25,26 +43,33 @@ export function safeJsonStringify(value: unknown): string {
       return val;
     },
   );
-  return serialized === undefined ? "undefined" : serialized;
+  if (serialized === undefined) {
+    throw new TypeError("Value cannot be serialized to JSON");
+  }
+  return serialized;
 }
 
 /**
  * Formats an arbitrary JS value into a string without throwing on circular
- * references, BigInt values, or broken getters/`toJSON` methods.
+ * references, BigInt values, null-prototype objects, or broken getters/`toJSON`/`toString` methods.
  */
 export function formatUnknownValue(value: unknown): string {
   if (typeof value === "string") {
     return value;
   }
   if (value instanceof Error) {
-    return value.message ? `${value.name}: ${value.message}` : value.name;
+    try {
+      return value.message ? `${value.name}: ${value.message}` : value.name;
+    } catch {
+      return safeToString(value);
+    }
   }
   if (value === null || typeof value !== "object") {
-    return String(value);
+    return safeToString(value);
   }
   try {
     return safeJsonStringify(value);
   } catch {
-    return String(value);
+    return safeToString(value);
   }
 }

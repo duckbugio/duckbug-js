@@ -1,3 +1,5 @@
+import { safeToString } from "./safeJsonStringify";
+
 /** Default sensitive field names per duckbug-sdk-spec docs/03-privacy-and-delivery.md */
 const DEFAULT_SENSITIVE_KEYS = new Set([
   "password",
@@ -56,27 +58,60 @@ function cloneValue(
   if (depth > MAX_CLONE_DEPTH) {
     return "[MaxDepth]";
   }
-  if (
-    "toJSON" in value &&
-    typeof (value as { toJSON?: unknown }).toJSON === "function"
-  ) {
+  let toJsonFn: unknown;
+  try {
+    if ("toJSON" in value) {
+      toJsonFn = (value as { toJSON?: unknown }).toJSON;
+    }
+  } catch {
+    return safeToString(value);
+  }
+  if (typeof toJsonFn === "function") {
     ancestors.add(value);
     try {
-      const serialized = (value as { toJSON: () => unknown }).toJSON();
+      const serialized = (toJsonFn as () => unknown).call(value);
       return cloneValue(serialized, extraSensitive, depth + 1, ancestors);
     } catch {
-      return String(value);
+      return safeToString(value);
     } finally {
       ancestors.delete(value);
+    }
+  }
+  if (value instanceof String) {
+    return value.valueOf();
+  }
+  if (value instanceof Number) {
+    const num = value.valueOf();
+    return Number.isFinite(num) ? num : null;
+  }
+  if (value instanceof Boolean) {
+    return value.valueOf();
+  }
+  if (Object.getPrototypeOf(value) === BigInt.prototype) {
+    try {
+      return (value as { valueOf: () => bigint }).valueOf().toString();
+    } catch {
+      return safeToString(value);
     }
   }
   if (Array.isArray(value)) {
     ancestors.add(value);
     try {
-      return value.map((v) => {
-        const cloned = cloneValue(v, extraSensitive, depth + 1, ancestors);
-        return cloned === undefined ? null : cloned;
-      });
+      const out: unknown[] = new Array(value.length);
+      for (let i = 0; i < value.length; i++) {
+        if (!(i in value)) {
+          out[i] = null;
+          continue;
+        }
+        const cloned = cloneValue(
+          value[i],
+          extraSensitive,
+          depth + 1,
+          ancestors,
+        );
+        out[i] = cloned === undefined ? null : cloned;
+      }
+      return out;
     } finally {
       ancestors.delete(value);
     }

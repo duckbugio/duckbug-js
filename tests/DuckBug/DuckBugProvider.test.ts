@@ -104,7 +104,7 @@ describe("DuckBugProvider", () => {
       );
     });
 
-    it("should handle objects as first argument", () => {
+    it("should move object first argument into structured context instead of JSON-stringifying message", () => {
       const errorObj = { type: "TypeError", message: "Cannot read property" };
 
       spyOn(Date, "now").mockReturnValue(54321);
@@ -115,12 +115,87 @@ describe("DuckBugProvider", () => {
         expect.objectContaining({
           time: 54321,
           level: logLevel.ERROR,
-          message: '{"type":"TypeError","message":"Cannot read property"}',
+          message: "[Object]",
+          context: errorObj,
         }),
       );
     });
 
-    it("should handle circular objects and Error instances safely", () => {
+    it("should sanitize sensitive fields inside object arguments and never leak them in message", () => {
+      spyOn(Date, "now").mockReturnValue(54321);
+
+      const providerWithExtra = new DuckBugProvider({
+        dsn: config.dsn,
+        extraSensitiveKeys: ["custom_secret"],
+      });
+      providerWithExtra.service =
+        mockService as unknown as DuckBugProvider["service"];
+
+      providerWithExtra.error({
+        password: "secret-password",
+        token: "secret-token",
+        custom_secret: "extra-secret",
+        safe: "visible",
+      });
+
+      const sent = mockService.sendLog.mock.calls[0][0];
+      expect(sent.message).toBe("[Object]");
+      expect(sent.message).not.toContain("secret-password");
+      expect(sent.message).not.toContain("secret-token");
+      expect(sent.message).not.toContain("extra-secret");
+      expect(sent.context).toEqual({
+        password: "***",
+        token: "***",
+        custom_secret: "***",
+        safe: "visible",
+      });
+    });
+
+    it("should unwrap LogProvider array args into message and sanitized context", () => {
+      spyOn(Date, "now").mockReturnValue(54321);
+
+      provider.log(["Login attempt", { password: "secret", user: "alice" }]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "Login attempt",
+          context: { password: "***", user: "alice" },
+        }),
+      );
+
+      provider.warn([{ api_key: "key-123" }, "Rate limited"]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.WARN,
+          message: "Rate limited",
+          context: { api_key: "***" },
+        }),
+      );
+
+      provider.error([{ token: "tok-123" }]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.ERROR,
+          message: "[Object]",
+          context: { token: "***" },
+        }),
+      );
+
+      provider.log([["a", "b"]]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "[Array]",
+          context: ["a", "b"],
+        }),
+      );
+    });
+
+    it("should handle circular objects, null-prototype objects, and Error instances safely", () => {
       spyOn(Date, "now").mockReturnValue(54321);
 
       const circular: Record<string, unknown> = { a: 1 };
@@ -131,7 +206,22 @@ describe("DuckBugProvider", () => {
         expect.objectContaining({
           time: 54321,
           level: logLevel.ERROR,
-          message: '{"a":1,"self":"[Circular]"}',
+          message: "[Object]",
+          context: { a: 1, self: "[Circular]" },
+        }),
+      );
+
+      const nullProto = Object.create(null);
+      nullProto.password = "hidden";
+      nullProto.ok = true;
+      provider.error(nullProto);
+
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.ERROR,
+          message: "[Object]",
+          context: { password: "***", ok: true },
         }),
       );
 

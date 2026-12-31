@@ -74,4 +74,79 @@ describe("sanitizeIngestPayload", () => {
       wrapper: { token: "***", safe: "ok" },
     });
   });
+
+  it("unboxes String, Number, Boolean, and BigInt wrapper objects like JSON.stringify", () => {
+    const input = {
+      str: Object("abc"),
+      num: Object(42),
+      nan: Object(Number.NaN),
+      inf: Object(Number.POSITIVE_INFINITY),
+      boolTrue: Object(true),
+      boolFalse: Object(false),
+      big: Object(42n),
+      password: Object("super-secret"),
+    };
+
+    expect(input.str).toBeInstanceOf(String);
+    expect(input.num).toBeInstanceOf(Number);
+    expect(input.boolTrue).toBeInstanceOf(Boolean);
+
+    const out = sanitizeIngestPayload(input) as Record<string, unknown>;
+    expect(out).toEqual({
+      str: "abc",
+      num: 42,
+      nan: null,
+      inf: null,
+      boolTrue: true,
+      boolFalse: false,
+      big: "42",
+      password: "***",
+    });
+  });
+
+  it("fills empty slots in sparse arrays with null", () => {
+    const sparse: unknown[] = [];
+    sparse[0] = 1;
+    sparse[2] = 3;
+    expect(1 in sparse).toBe(false);
+
+    const emptySlots = new Array(2);
+    const out = sanitizeIngestPayload({ sparse, emptySlots }) as {
+      sparse: unknown[];
+      emptySlots: unknown[];
+    };
+
+    expect(out.sparse).toEqual([1, null, 3]);
+    expect(1 in out.sparse).toBe(true);
+    expect(out.emptySlots).toEqual([null, null]);
+    expect(0 in out.emptySlots).toBe(true);
+    expect(1 in out.emptySlots).toBe(true);
+  });
+
+  it("falls back safely when toJSON throws on null-prototype or broken toString objects", () => {
+    const nullProtoBroken = Object.create(null);
+    nullProtoBroken.toJSON = () => {
+      throw new Error("toJSON failed");
+    };
+
+    const completelyBroken = {
+      toJSON() {
+        throw new Error("toJSON failed");
+      },
+      [Symbol.toPrimitive]() {
+        throw new Error("toPrimitive failed");
+      },
+      get [Symbol.toStringTag]() {
+        throw new Error("toStringTag failed");
+      },
+    };
+
+    const out = sanitizeIngestPayload({
+      a: nullProtoBroken,
+      b: completelyBroken,
+    }) as Record<string, unknown>;
+
+    expect(out.a).toBe("[object Object]");
+    expect(out.b).toBe("[Unserializable]");
+  });
 });
