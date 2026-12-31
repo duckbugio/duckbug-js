@@ -1,5 +1,5 @@
 export type { Provider, SendEventMeta } from "../SDK/Provider";
-export type { DuckSDKOptions } from "./DuckSDK";
+export type { DuckSDKOptions, QuackOptions } from "./DuckSDK";
 export { Duck, DuckSDK } from "./DuckSDK";
 export type {
   DuckLogPayload,

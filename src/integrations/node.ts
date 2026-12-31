@@ -19,20 +19,32 @@ export function registerNodeGlobalErrorHandlers(
   const exceptionTag = options.exceptionTag ?? "uncaughtException";
 
   const onRejection = (reason: unknown) => {
+    const baseOptions = {
+      handled: false,
+      mechanism: "unhandledRejection",
+    } as const;
     if (reason instanceof Error) {
-      options.duck.quack(rejectionTag, reason);
+      options.duck.quack(rejectionTag, reason, baseOptions);
     } else if (reason !== null && typeof reason === "object") {
       options.duck.quack(rejectionTag, new Error(formatUnknownValue(reason)), {
+        ...baseOptions,
         extra: reason,
       });
     } else {
-      options.duck.quack(rejectionTag, new Error(formatUnknownValue(reason)));
+      options.duck.quack(
+        rejectionTag,
+        new Error(formatUnknownValue(reason)),
+        baseOptions,
+      );
     }
     void options.duck.flush();
   };
 
   const onException = (err: Error) => {
-    options.duck.quack(exceptionTag, err);
+    options.duck.quack(exceptionTag, err, {
+      handled: false,
+      mechanism: "uncaughtException",
+    });
     void options.duck.flush();
   };
 

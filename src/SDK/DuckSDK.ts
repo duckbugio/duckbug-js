@@ -27,6 +27,13 @@ export type DuckSDKOptions = {
   stripSections?: StrippableIngestSection[];
 };
 
+export type QuackOptions = {
+  handled?: boolean;
+  mechanism?: string;
+  context?: unknown;
+  extra?: unknown;
+};
+
 function isPromiseLike<T>(v: unknown): v is PromiseLike<T> {
   return (
     v !== null &&
@@ -93,18 +100,17 @@ export class DuckSDK {
     this.emitLog(logLevel.FATAL, tag, payload);
   }
 
-  quack(
-    tag: string,
-    error: Error,
-    metadata?: { context?: unknown; extra?: unknown },
-  ) {
+  quack(tag: string, error: Error, options?: QuackOptions) {
     const time = Date.now();
-    const built = processError(error, tag, time);
-    if (metadata?.context !== undefined) {
-      built.context = metadata.context as IngestJsonValue;
+    const built = processError(error, tag, time, {
+      handled: options?.handled,
+      mechanism: options?.mechanism,
+    });
+    if (options?.context !== undefined) {
+      built.context = options.context as IngestJsonValue;
     }
-    if (metadata?.extra !== undefined) {
-      built.extra = metadata.extra as IngestJsonValue;
+    if (options?.extra !== undefined) {
+      built.extra = options.extra as IngestJsonValue;
     }
     const merged = this.mergeScope(built);
     const finalized = finalizeIngestEvent(merged, {
@@ -168,11 +174,11 @@ export class DuckSDK {
 
   private emitLog(level: LogLevel, message: string, payload?: DuckLogPayload) {
     const { scopePatch, context, dTags } = parseDuckLogPayload(payload);
-    const platform =
-      scopePatch.platform !== undefined &&
-      typeof scopePatch.platform === "string"
+    const eventPlatform =
+      typeof scopePatch.platform === "string" &&
+      scopePatch.platform.trim().length > 0
         ? scopePatch.platform
-        : "node";
+        : undefined;
     const scopeForSpread = { ...scopePatch } as Record<string, unknown>;
     delete scopeForSpread.platform;
 
@@ -181,7 +187,7 @@ export class DuckSDK {
       time: Date.now(),
       level,
       message,
-      platform,
+      ...(eventPlatform !== undefined ? { platform: eventPlatform } : {}),
       sdk: { ...SDK_IDENTITY },
       ...(dTags !== undefined ? { dTags } : {}),
       ...(context !== undefined ? { context } : {}),
@@ -222,13 +228,20 @@ export class DuckSDK {
   private mergeScope<E extends DuckBugLogEvent | DuckBugErrorEvent>(
     event: E,
   ): E {
-    return { ...this.scope, ...event } as E;
+    const merged = { ...this.scope, ...event } as E;
+    if (
+      typeof merged.platform !== "string" ||
+      merged.platform.trim().length === 0
+    ) {
+      merged.platform = "node";
+    }
+    return merged;
   }
 }
 
 /** Branded facade per duckbug-sdk-spec naming doctrine. */
 export class Duck extends DuckSDK {
-  captureException(error: Error, tag?: string): void {
-    this.quack(tag ?? "error", error);
+  captureException(error: Error, tag?: string, options?: QuackOptions): void {
+    this.quack(tag ?? "error", error, options);
   }
 }
