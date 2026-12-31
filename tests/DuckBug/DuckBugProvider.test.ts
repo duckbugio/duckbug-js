@@ -104,7 +104,7 @@ describe("DuckBugProvider", () => {
       );
     });
 
-    it("should handle objects as first argument", () => {
+    it("should move object first argument into structured context instead of JSON-stringifying message", () => {
       const errorObj = { type: "TypeError", message: "Cannot read property" };
 
       spyOn(Date, "now").mockReturnValue(54321);
@@ -115,7 +115,205 @@ describe("DuckBugProvider", () => {
         expect.objectContaining({
           time: 54321,
           level: logLevel.ERROR,
-          message: '{"type":"TypeError","message":"Cannot read property"}',
+          message: "[Object]",
+          context: errorObj,
+        }),
+      );
+    });
+
+    it("should sanitize sensitive fields inside object arguments and never leak them in message", () => {
+      spyOn(Date, "now").mockReturnValue(54321);
+
+      const providerWithExtra = new DuckBugProvider({
+        dsn: config.dsn,
+        extraSensitiveKeys: ["custom_secret"],
+      });
+      providerWithExtra.service =
+        mockService as unknown as DuckBugProvider["service"];
+
+      providerWithExtra.error({
+        password: "secret-password",
+        token: "secret-token",
+        custom_secret: "extra-secret",
+        safe: "visible",
+      });
+
+      const sent = mockService.sendLog.mock.calls[0][0];
+      expect(sent.message).toBe("[Object]");
+      expect(sent.message).not.toContain("secret-password");
+      expect(sent.message).not.toContain("secret-token");
+      expect(sent.message).not.toContain("extra-secret");
+      expect(sent.context).toEqual({
+        password: "***",
+        token: "***",
+        custom_secret: "***",
+        safe: "visible",
+      });
+    });
+
+    it("should unwrap LogProvider array args into message and sanitized context", () => {
+      spyOn(Date, "now").mockReturnValue(54321);
+
+      provider.log(["Login attempt", { password: "secret", user: "alice" }]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "Login attempt",
+          context: { password: "***", user: "alice" },
+        }),
+      );
+
+      provider.warn([{ api_key: "key-123" }, "Rate limited"]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.WARN,
+          message: "Rate limited",
+          context: { api_key: "***" },
+        }),
+      );
+
+      provider.error([{ token: "tok-123" }]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.ERROR,
+          message: "[Object]",
+          context: { token: "***" },
+        }),
+      );
+
+      provider.log([["a", "b"]]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "[Array]",
+          context: ["a", "b"],
+        }),
+      );
+    });
+
+    it("should handle circular objects, null-prototype objects, and Error instances safely", () => {
+      spyOn(Date, "now").mockReturnValue(54321);
+
+      const circular: Record<string, unknown> = { a: 1 };
+      circular.self = circular;
+      provider.error(circular);
+
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.ERROR,
+          message: "[Object]",
+          context: { a: 1, self: "[Circular]" },
+        }),
+      );
+
+      const nullProto = Object.create(null);
+      nullProto.password = "hidden";
+      nullProto.ok = true;
+      provider.error(nullProto);
+
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.ERROR,
+          message: "[Object]",
+          context: { password: "***", ok: true },
+        }),
+      );
+
+      provider.error(new Error("boom"));
+
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.ERROR,
+          message: "Error: boom",
+        }),
+      );
+    });
+
+    it("should never emit empty message when first argument is an empty string", () => {
+      spyOn(Date, "now").mockReturnValue(54321);
+
+      provider.log("");
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "[Empty]",
+        }),
+      );
+      const emptyCall = mockService.sendLog.mock.calls.at(-1)?.[0];
+      expect(emptyCall.context).toBeUndefined();
+
+      provider.log("", "details");
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "details",
+        }),
+      );
+      const detailsCall = mockService.sendLog.mock.calls.at(-1)?.[0];
+      expect(detailsCall.context).toBeUndefined();
+
+      provider.log(["", "details", { a: 1 }]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "details",
+          context: { a: 1 },
+        }),
+      );
+
+      provider.log(["", { a: 1, password: "secret" }]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "[Empty]",
+          context: { a: 1, password: "***" },
+        }),
+      );
+
+      provider.error("", new Error("boom"), { code: 500 });
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.ERROR,
+          message: "Error: boom",
+          context: { code: 500 },
+        }),
+      );
+    });
+
+    it("should not throw synchronously when logging objects or arrays with throwing getters", () => {
+      spyOn(Date, "now").mockReturnValue(54321);
+
+      const brokenObj = Object.create(null);
+      brokenObj.safe = "ok";
+      brokenObj.password = "secret";
+      Object.defineProperty(brokenObj, "bad", {
+        enumerable: true,
+        get() {
+          throw new Error("getter failed");
+        },
+      });
+
+      expect(() => provider.error(brokenObj)).not.toThrow();
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          message: "[Object]",
+          context: {
+            safe: "ok",
+            password: "***",
+            bad: "[Unserializable]",
+          },
         }),
       );
     });
@@ -269,6 +467,23 @@ describe("DuckBugProvider", () => {
       expect(callArgs).toHaveProperty("handled", false);
       expect(callArgs).toHaveProperty("mechanism", "uncaughtException");
       expect(callArgs).toHaveProperty("platform", "node");
+    });
+
+    it("should forward and sanitize context and extra options alongside handled and mechanism", () => {
+      spyOn(Date, "now").mockReturnValue(1234567890);
+
+      provider.quack("CRASH", new Error("Fatal crash"), {
+        handled: false,
+        mechanism: "unhandledRejection",
+        context: { feature: "billing", api_key: "secret-key" },
+        extra: { password: "secret-password", code: 503 },
+      });
+
+      const callArgs = mockService.sendError.mock.calls[0][0];
+      expect(callArgs).toHaveProperty("handled", false);
+      expect(callArgs).toHaveProperty("mechanism", "unhandledRejection");
+      expect(callArgs.context).toEqual({ feature: "billing", api_key: "***" });
+      expect(callArgs.extra).toEqual({ password: "***", code: 503 });
     });
 
     it("should handle error without stack trace", () => {

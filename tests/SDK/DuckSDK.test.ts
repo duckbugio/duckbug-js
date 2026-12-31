@@ -431,6 +431,29 @@ describe("DuckSDK", () => {
         SDK_SKIP_PIPELINE,
       );
     });
+
+    it("should support context and extra together with handled and mechanism", () => {
+      const error = new Error("Combined options error");
+
+      sdk.quack("combined", error, {
+        handled: false,
+        mechanism: "unhandledRejection",
+        context: { route: "/checkout", token: "secret-token" },
+        extra: { attempt: 2, password: "secret-password" },
+      });
+
+      expect(mockProvider1.sendError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "Combined options error",
+          dTags: ["combined"],
+          handled: false,
+          mechanism: "unhandledRejection",
+          context: { route: "/checkout", token: "***" },
+          extra: { attempt: 2, password: "***" },
+        }),
+        SDK_SKIP_PIPELINE,
+      );
+    });
   });
 
   describe("setScope platform resolution", () => {
@@ -660,12 +683,16 @@ describe("DuckSDK", () => {
       duck.captureException(new Error("x"), "global", {
         handled: false,
         mechanism: "window.onerror",
+        context: { screen: "home" },
+        extra: { retries: 1 },
       });
       expect(mockProvider1.sendError).toHaveBeenCalledWith(
         expect.objectContaining({
           dTags: ["global"],
           handled: false,
           mechanism: "window.onerror",
+          context: { screen: "home" },
+          extra: { retries: 1 },
         }),
         SDK_SKIP_PIPELINE,
       );

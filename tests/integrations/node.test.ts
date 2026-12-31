@@ -7,11 +7,15 @@ import {
   mock,
   spyOn,
 } from "bun:test";
+import type { DuckBugErrorEvent } from "../../src/contract";
 import { registerNodeGlobalErrorHandlers } from "../../src/integrations/node";
 import type { Provider } from "../../src/SDK";
 import { DuckSDK } from "../../src/SDK/DuckSDK";
 
-function createMockProvider(): Provider & { flush: ReturnType<typeof mock> } {
+function createMockProvider(): Provider & {
+  sendError: ReturnType<typeof mock>;
+  flush: ReturnType<typeof mock>;
+} {
   return {
     sendLog: mock(),
     sendError: mock(),
@@ -23,7 +27,10 @@ function createMockProvider(): Provider & { flush: ReturnType<typeof mock> } {
 }
 
 describe("registerNodeGlobalErrorHandlers", () => {
-  let provider: Provider & { flush: ReturnType<typeof mock> };
+  let provider: Provider & {
+    sendError: ReturnType<typeof mock>;
+    flush: ReturnType<typeof mock>;
+  };
   let duck: DuckSDK;
   let onSpy: { mockRestore: () => void };
   let offSpy: { mockRestore: () => void };
@@ -156,7 +163,8 @@ describe("registerNodeGlobalErrorHandlers", () => {
     expect(provider.sendError).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        message: '{"code":500}',
+        message: "[object Object]",
+        extra: { code: 500 },
         handled: false,
         mechanism: "unhandledRejection",
       }),
@@ -181,6 +189,112 @@ describe("registerNodeGlobalErrorHandlers", () => {
       }),
       { skipPrivacyPipeline: true },
     );
+
+    unregister();
+  });
+
+  it("sanitizes sensitive fields in object rejection reasons and never leaks them into message/exception/stacktrace", () => {
+    const customProvider = createMockProvider();
+    const sdk = new DuckSDK([customProvider], undefined, {
+      extraSensitiveKeys: ["custom_secret"],
+    });
+    const unregister = registerNodeGlobalErrorHandlers({ duck: sdk });
+    const onRejection = listeners.get("unhandledRejection");
+    expect(onRejection).toBeDefined();
+
+    onRejection?.({
+      authorization: "Bearer super-secret-token",
+      password: "plain-text-password",
+      custom_secret: "extra-secret-value",
+      code: 503,
+      detail: "upstream failed",
+    });
+
+    expect(customProvider.sendError).toHaveBeenCalledTimes(1);
+    const sent = customProvider.sendError.mock.calls[0][0] as DuckBugErrorEvent;
+
+    expect(sent.dTags).toEqual(["unhandledRejection"]);
+    expect(sent.message).toBe("[object Object]");
+    expect(sent.handled).toBe(false);
+    expect(sent.mechanism).toBe("unhandledRejection");
+    expect(sent.extra).toEqual({
+      authorization: "***",
+      password: "***",
+      custom_secret: "***",
+      code: 503,
+      detail: "upstream failed",
+    });
+
+    const serialized = JSON.stringify(sent);
+    expect(serialized).not.toContain("Bearer super-secret-token");
+    expect(serialized).not.toContain("plain-text-password");
+    expect(serialized).not.toContain("extra-secret-value");
+
+    unregister();
+    expect(offSpy).toHaveBeenCalledWith("unhandledRejection", onRejection);
+  });
+
+  it("handles circular objects and throwing getters in rejection reasons without throwing", () => {
+    const unregister = registerNodeGlobalErrorHandlers({ duck });
+    const onRejection = listeners.get("unhandledRejection");
+    expect(onRejection).toBeDefined();
+
+    const reason: Record<string, unknown> = {
+      password: "hidden",
+      ok: true,
+    };
+    reason.self = reason;
+    Object.defineProperty(reason, "broken", {
+      enumerable: true,
+      get() {
+        throw new Error("getter exploded");
+      },
+    });
+
+    expect(() => onRejection?.(reason)).not.toThrow();
+    expect(provider.sendError).toHaveBeenCalledTimes(1);
+    const sent = provider.sendError.mock.calls[0][0] as DuckBugErrorEvent;
+
+    expect(sent.message).toBe("[object Object]");
+    expect(sent.handled).toBe(false);
+    expect(sent.mechanism).toBe("unhandledRejection");
+    expect(sent.extra).toEqual({
+      password: "***",
+      ok: true,
+      self: "[Circular]",
+      broken: "[Unserializable]",
+    });
+    expect(JSON.stringify(sent)).not.toContain("hidden");
+
+    unregister();
+  });
+
+  it("passes Error instances and primitive rejection reasons cleanly", () => {
+    const unregister = registerNodeGlobalErrorHandlers({ duck });
+    const onRejection = listeners.get("unhandledRejection");
+    const onException = listeners.get("uncaughtException");
+
+    onRejection?.(new TypeError("boom"));
+    const errEvent = provider.sendError.mock.calls[0][0] as DuckBugErrorEvent;
+    expect(errEvent.message).toBe("boom");
+    expect(errEvent.dTags).toEqual(["unhandledRejection"]);
+    expect(errEvent.handled).toBe(false);
+    expect(errEvent.mechanism).toBe("unhandledRejection");
+    expect(errEvent.extra).toBeUndefined();
+
+    onRejection?.("string failure");
+    const strEvent = provider.sendError.mock.calls[1][0] as DuckBugErrorEvent;
+    expect(strEvent.message).toBe("string failure");
+    expect(strEvent.handled).toBe(false);
+    expect(strEvent.mechanism).toBe("unhandledRejection");
+    expect(strEvent.extra).toBeUndefined();
+
+    onException?.(new Error("fatal crash"));
+    const excEvent = provider.sendError.mock.calls[2][0] as DuckBugErrorEvent;
+    expect(excEvent.message).toBe("fatal crash");
+    expect(excEvent.dTags).toEqual(["uncaughtException"]);
+    expect(excEvent.handled).toBe(false);
+    expect(excEvent.mechanism).toBe("uncaughtException");
 
     unregister();
   });

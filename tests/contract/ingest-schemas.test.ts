@@ -120,6 +120,15 @@ describe("ingest JSON schemas (duckbug-sdk-spec)", () => {
       expect(ok).toBe(true);
     });
 
+    it("accepts FATAL log level", () => {
+      const ok = validateLog({
+        time: 1_704_067_200_000,
+        level: "FATAL",
+        message: "Unrecoverable startup failure",
+      });
+      expect(ok).toBe(true);
+    });
+
     it("rejects invalid level", () => {
       const ok = validateLog({
         time: 1,

@@ -1,6 +1,7 @@
 import type {
   DuckBugErrorEvent,
   DuckBugLogEvent,
+  IngestJsonValue,
   IngestSharedMetadata,
 } from "../contract";
 import type {
@@ -29,6 +30,8 @@ export type DuckSDKOptions = {
 export type QuackOptions = {
   handled?: boolean;
   mechanism?: string;
+  context?: unknown;
+  extra?: unknown;
 };
 
 function isPromiseLike<T>(v: unknown): v is PromiseLike<T> {
@@ -103,6 +106,12 @@ export class DuckSDK {
       handled: options?.handled,
       mechanism: options?.mechanism,
     });
+    if (options?.context !== undefined) {
+      built.context = options.context as IngestJsonValue;
+    }
+    if (options?.extra !== undefined) {
+      built.extra = options.extra as IngestJsonValue;
+    }
     const merged = this.mergeScope(built);
     const finalized = finalizeIngestEvent(merged, {
       extraSensitiveKeys: this.extraSensitiveKeys,

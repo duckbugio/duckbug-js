@@ -1,3 +1,5 @@
+import { safeToString } from "./safeJsonStringify";
+
 /** Default sensitive field names per duckbug-sdk-spec docs/03-privacy-and-delivery.md */
 const DEFAULT_SENSITIVE_KEYS = new Set([
   "password",
@@ -10,6 +12,8 @@ const DEFAULT_SENSITIVE_KEYS = new Set([
 ]);
 
 const MASK = "***";
+const MAX_CLONE_DEPTH = 20;
+const UNSERIALIZABLE = "[Unserializable]";
 
 function normalizeKey(key: string): string {
   return key.trim().toLowerCase().replace(/-/g, "_").replace(/\s+/g, "_");
@@ -32,38 +36,146 @@ function cloneValue(
   value: unknown,
   extraSensitive: Set<string>,
   depth: number,
+  ancestors: Set<object>,
 ): unknown {
-  if (depth > 20) {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value === "string" || typeof value === "boolean") {
     return value;
   }
-  if (value === null || typeof value !== "object") {
-    return value;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
   }
-  if (Array.isArray(value)) {
-    return value.map((v) => cloneValue(v, extraSensitive, depth + 1));
+  if (typeof value === "bigint") {
+    return value.toString();
   }
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (isSensitive(k, extraSensitive)) {
-      out[k] = MASK;
-    } else {
-      out[k] = cloneValue(v, extraSensitive, depth + 1);
+  if (typeof value !== "object") {
+    return undefined;
+  }
+  if (ancestors.has(value)) {
+    return "[Circular]";
+  }
+  if (depth > MAX_CLONE_DEPTH) {
+    return "[MaxDepth]";
+  }
+  let toJsonFn: unknown;
+  try {
+    if ("toJSON" in value) {
+      toJsonFn = (value as { toJSON?: unknown }).toJSON;
+    }
+  } catch {
+    return safeToString(value);
+  }
+  if (typeof toJsonFn === "function") {
+    ancestors.add(value);
+    try {
+      const serialized = (toJsonFn as () => unknown).call(value);
+      return cloneValue(serialized, extraSensitive, depth + 1, ancestors);
+    } catch {
+      return safeToString(value);
+    } finally {
+      ancestors.delete(value);
     }
   }
-  return out;
+  try {
+    if (value instanceof String) {
+      return String.prototype.valueOf.call(value);
+    }
+    if (value instanceof Number) {
+      const num = Number.prototype.valueOf.call(value);
+      return Number.isFinite(num) ? num : null;
+    }
+    if (value instanceof Boolean) {
+      return Boolean.prototype.valueOf.call(value);
+    }
+    if (Object.getPrototypeOf(value) === BigInt.prototype) {
+      return BigInt.prototype.valueOf.call(value).toString();
+    }
+  } catch {
+    return safeToString(value);
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return safeToString(value);
+  }
+  if (isArray) {
+    const arr = value as unknown[];
+    ancestors.add(value);
+    try {
+      let length: number;
+      try {
+        length = arr.length;
+      } catch {
+        return safeToString(value);
+      }
+      const out: unknown[] = new Array(length);
+      for (let i = 0; i < length; i++) {
+        let item: unknown;
+        try {
+          if (!(i in arr)) {
+            out[i] = null;
+            continue;
+          }
+          item = arr[i];
+        } catch {
+          out[i] = UNSERIALIZABLE;
+          continue;
+        }
+        const cloned = cloneValue(item, extraSensitive, depth + 1, ancestors);
+        out[i] = cloned === undefined ? null : cloned;
+      }
+      return out;
+    } finally {
+      ancestors.delete(value);
+    }
+  }
+  ancestors.add(value);
+  try {
+    let keys: string[];
+    try {
+      keys = Object.keys(value);
+    } catch {
+      return safeToString(value);
+    }
+    const out: Record<string, unknown> = {};
+    const record = value as Record<string, unknown>;
+    for (const k of keys) {
+      let v: unknown;
+      try {
+        v = record[k];
+      } catch {
+        out[k] = isSensitive(k, extraSensitive) ? MASK : UNSERIALIZABLE;
+        continue;
+      }
+      if (v === undefined || typeof v === "function" || typeof v === "symbol") {
+        continue;
+      }
+      if (isSensitive(k, extraSensitive)) {
+        out[k] = MASK;
+      } else {
+        const cloned = cloneValue(v, extraSensitive, depth + 1, ancestors);
+        if (cloned !== undefined) {
+          out[k] = cloned;
+        }
+      }
+    }
+    return out;
+  } finally {
+    ancestors.delete(value);
+  }
 }
 
 /**
- * Deep-clones ingest-ready JSON and masks known sensitive keys (SDK-side best-effort).
+ * Deep-clones ingest-ready values in a single pass and masks known sensitive keys
+ * (SDK-side best-effort), without `JSON.parse(JSON.stringify(...))`.
  */
 export function sanitizeIngestPayload<T>(
   payload: T,
   extraSensitiveKeys?: string[],
 ): T {
   const extra = new Set(extraSensitiveKeys ?? []);
-  return cloneValue(
-    JSON.parse(JSON.stringify(payload)) as unknown,
-    extra,
-    0,
-  ) as T;
+  return cloneValue(payload, extra, 0, new Set<object>()) as T;
 }

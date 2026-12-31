@@ -18,6 +18,8 @@ export type DuckBugTransportConfig = {
   maxRetries?: number;
   /** Base delay; attempts use exponential backoff from this value. */
   retryDelayMs?: number;
+  /** Per-attempt HTTP request timeout in milliseconds. Set to 0 to disable. Default 5000. */
+  timeoutMs?: number;
   fetchImpl?: typeof fetch;
 };
 
