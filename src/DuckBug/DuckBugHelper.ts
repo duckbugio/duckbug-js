@@ -55,28 +55,35 @@ function makeFrameLocation(
   };
 }
 
-function parseStackFrame(
+function parseV8StackFrame(
   lineStr: string,
 ): { file: string; line: number } | null {
   const trimmed = lineStr.trim();
-  if (!trimmed) {
+  if (!trimmed.startsWith("at ")) {
     return null;
   }
 
   // V8 / Node / Chrome: "at fn (file:line:col)" or "at file:line:col"
-  if (trimmed.startsWith("at ")) {
-    const parenMatch = trimmed.match(/\(([^)]+):(\d+):(\d+)\)/);
-    if (parenMatch?.[1] && parenMatch[2]) {
-      return makeFrameLocation(parenMatch[1], parenMatch[2]);
-    }
-    const bareAtMatch = trimmed.match(/^at\s+(?:async\s+)?(.+?):(\d+):(\d+)$/);
-    if (bareAtMatch?.[1] && bareAtMatch[2]) {
-      return makeFrameLocation(bareAtMatch[1], bareAtMatch[2]);
-    }
-    const fallbackAtMatch = trimmed.match(/([^:()\s]+):(\d+):(\d+)/);
-    if (fallbackAtMatch?.[1] && fallbackAtMatch[2]) {
-      return makeFrameLocation(fallbackAtMatch[1], fallbackAtMatch[2]);
-    }
+  const parenMatch = trimmed.match(/\(([^)]+):(\d+):(\d+)\)/);
+  if (parenMatch?.[1] && parenMatch[2]) {
+    return makeFrameLocation(parenMatch[1], parenMatch[2]);
+  }
+  const bareAtMatch = trimmed.match(/^at\s+(?:async\s+)?(.+?):(\d+):(\d+)$/);
+  if (bareAtMatch?.[1] && bareAtMatch[2]) {
+    return makeFrameLocation(bareAtMatch[1], bareAtMatch[2]);
+  }
+  const fallbackAtMatch = trimmed.match(/([^:()\s]+):(\d+):(\d+)/);
+  if (fallbackAtMatch?.[1] && fallbackAtMatch[2]) {
+    return makeFrameLocation(fallbackAtMatch[1], fallbackAtMatch[2]);
+  }
+  return null;
+}
+
+function parseNonV8StackFrame(
+  lineStr: string,
+): { file: string; line: number } | null {
+  const trimmed = lineStr.trim();
+  if (!trimmed || trimmed.startsWith("at ")) {
     return null;
   }
 
@@ -91,7 +98,7 @@ function parseStackFrame(
   const atSignIndex = trimmed.indexOf("@");
   if (atSignIndex !== -1) {
     const prefix = trimmed.slice(0, atSignIndex);
-    if (!ERROR_HEADER_PREFIX_RE.test(prefix)) {
+    if (!ERROR_HEADER_PREFIX_RE.test(prefix) && !prefix.includes("://")) {
       const location = trimmed.slice(atSignIndex + 1).trim();
       const fullMatch = location.match(/^(.+):(\d+):(\d+)$/);
       if (fullMatch?.[1] && fullMatch[2]) {
@@ -112,6 +119,26 @@ function parseStackFrame(
   return null;
 }
 
+function findFirstStackFrame(
+  stackLines: string[],
+): { file: string; line: number } | null {
+  for (const lineStr of stackLines) {
+    const parsedFrame = parseV8StackFrame(lineStr);
+    if (parsedFrame) {
+      return parsedFrame;
+    }
+  }
+
+  for (const lineStr of stackLines) {
+    const parsedFrame = parseNonV8StackFrame(lineStr);
+    if (parsedFrame) {
+      return parsedFrame;
+    }
+  }
+
+  return null;
+}
+
 function parseStacktrace(stack: string | undefined): {
   file: string;
   line: number;
@@ -123,14 +150,10 @@ function parseStacktrace(stack: string | undefined): {
 
   if (stack) {
     const stackLines = stack.split("\n");
-
-    for (const lineStr of stackLines) {
-      const parsedFrame = parseStackFrame(lineStr);
-      if (parsedFrame) {
-        file = parsedFrame.file;
-        line = parsedFrame.line;
-        break;
-      }
+    const parsedFrame = findFirstStackFrame(stackLines);
+    if (parsedFrame) {
+      file = parsedFrame.file;
+      line = parsedFrame.line;
     }
 
     stacktrace = {

@@ -379,6 +379,65 @@ describe("DuckBugHelper", () => {
       expect(result.file).toBe("src/mail.ts");
       expect(result.line).toBe(99);
     });
+
+    it("should prioritize V8 frames over multi-line error messages and spaced error names", () => {
+      const cases = [
+        {
+          stack:
+            "Error: Failed to connect\npostgres://user:pass@db.internal:5432\n    at connect (src/db.ts:15:7)",
+          file: "src/db.ts",
+          line: 15,
+        },
+        {
+          stack:
+            "Error: SSH failed\ndeploy@prod:22\n    at exec (src/ssh.ts:42:3)",
+          file: "src/ssh.ts",
+          line: 42,
+        },
+        {
+          stack:
+            "Error: Upstream failed\nhttps://api.example.com/v1:443:1\n    at request (src/client.ts:88:11)",
+          file: "src/client.ts",
+          line: 88,
+        },
+        {
+          stack:
+            "Custom Error: user@host:1:2\n    at handle (src/handler.ts:7:9)",
+          file: "src/handler.ts",
+          line: 7,
+        },
+      ];
+
+      for (const tc of cases) {
+        const error = new Error("V8 multiline regression");
+        error.stack = tc.stack;
+
+        const result = parseError(error);
+
+        expect(result.file).toBe(tc.file);
+        expect(result.line).toBe(tc.line);
+      }
+    });
+
+    it("should not misparse credential URLs as Firefox/Safari frames when no V8 frames exist", () => {
+      const messageOnlyError = new Error("DB error");
+      messageOnlyError.stack =
+        "Error: Failed to connect\npostgres://user:pass@db.internal:5432";
+
+      const messageOnlyResult = parseError(messageOnlyError);
+
+      expect(messageOnlyResult.file).toBe("unknown");
+      expect(messageOnlyResult.line).toBe(0);
+
+      const firefoxError = new Error("DB error");
+      firefoxError.stack =
+        "Error: Failed to connect\npostgres://user:pass@db.internal:5432\nconnect@https://app.example.com/db.js:24:8";
+
+      const firefoxResult = parseError(firefoxError);
+
+      expect(firefoxResult.file).toBe("https://app.example.com/db.js");
+      expect(firefoxResult.line).toBe(24);
+    });
   });
 
   describe("context parsing (via parseError)", () => {
