@@ -13,6 +13,7 @@ const DEFAULT_SENSITIVE_KEYS = new Set([
 
 const MASK = "***";
 const MAX_CLONE_DEPTH = 20;
+const UNSERIALIZABLE = "[Unserializable]";
 
 function normalizeKey(key: string): string {
   return key.trim().toLowerCase().replace(/-/g, "_").replace(/\s+/g, "_");
@@ -77,38 +78,53 @@ function cloneValue(
       ancestors.delete(value);
     }
   }
-  if (value instanceof String) {
-    return value.valueOf();
-  }
-  if (value instanceof Number) {
-    const num = value.valueOf();
-    return Number.isFinite(num) ? num : null;
-  }
-  if (value instanceof Boolean) {
-    return value.valueOf();
-  }
-  if (Object.getPrototypeOf(value) === BigInt.prototype) {
-    try {
-      return (value as { valueOf: () => bigint }).valueOf().toString();
-    } catch {
-      return safeToString(value);
+  try {
+    if (value instanceof String) {
+      return value.valueOf();
     }
+    if (value instanceof Number) {
+      const num = value.valueOf();
+      return Number.isFinite(num) ? num : null;
+    }
+    if (value instanceof Boolean) {
+      return value.valueOf();
+    }
+    if (Object.getPrototypeOf(value) === BigInt.prototype) {
+      return (value as { valueOf: () => bigint }).valueOf().toString();
+    }
+  } catch {
+    return safeToString(value);
   }
-  if (Array.isArray(value)) {
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return safeToString(value);
+  }
+  if (isArray) {
+    const arr = value as unknown[];
     ancestors.add(value);
     try {
-      const out: unknown[] = new Array(value.length);
-      for (let i = 0; i < value.length; i++) {
-        if (!(i in value)) {
-          out[i] = null;
+      let length: number;
+      try {
+        length = arr.length;
+      } catch {
+        return safeToString(value);
+      }
+      const out: unknown[] = new Array(length);
+      for (let i = 0; i < length; i++) {
+        let item: unknown;
+        try {
+          if (!(i in arr)) {
+            out[i] = null;
+            continue;
+          }
+          item = arr[i];
+        } catch {
+          out[i] = UNSERIALIZABLE;
           continue;
         }
-        const cloned = cloneValue(
-          value[i],
-          extraSensitive,
-          depth + 1,
-          ancestors,
-        );
+        const cloned = cloneValue(item, extraSensitive, depth + 1, ancestors);
         out[i] = cloned === undefined ? null : cloned;
       }
       return out;
@@ -118,8 +134,22 @@ function cloneValue(
   }
   ancestors.add(value);
   try {
+    let keys: string[];
+    try {
+      keys = Object.keys(value);
+    } catch {
+      return safeToString(value);
+    }
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    const record = value as Record<string, unknown>;
+    for (const k of keys) {
+      let v: unknown;
+      try {
+        v = record[k];
+      } catch {
+        out[k] = isSensitive(k, extraSensitive) ? MASK : UNSERIALIZABLE;
+        continue;
+      }
       if (
         v === undefined ||
         typeof v === "function" ||

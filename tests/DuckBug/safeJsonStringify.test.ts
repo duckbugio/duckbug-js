@@ -68,10 +68,31 @@ describe("formatUnknownValue", () => {
   it("formats strings, errors, and primitives including undefined", () => {
     expect(formatUnknownValue("hello")).toBe("hello");
     expect(formatUnknownValue(new Error("boom"))).toBe("Error: boom");
+    const emptyErr = new Error("");
+    emptyErr.name = "";
+    expect(formatUnknownValue(emptyErr)).toBe("[Error]");
     expect(formatUnknownValue(undefined)).toBe("undefined");
     expect(formatUnknownValue(null)).toBe("null");
     expect(formatUnknownValue(42n)).toBe("42");
     expect(formatUnknownValue(Symbol("tag"))).toBe("Symbol(tag)");
+  });
+
+  it("summarizes objects and arrays without JSON-stringifying or leaking sensitive properties", () => {
+    const withSecrets = {
+      authorization: "Bearer top-secret",
+      password: "my-password",
+      nested: { token: "tok-123" },
+    };
+    const formattedObj = formatUnknownValue(withSecrets);
+    expect(formattedObj).toBe("[object Object]");
+    expect(formattedObj).not.toContain("Bearer top-secret");
+    expect(formattedObj).not.toContain("my-password");
+    expect(formattedObj).not.toContain("tok-123");
+
+    const formattedArr = formatUnknownValue(["secret-item", withSecrets]);
+    expect(formattedArr).toBe("[object Array]");
+    expect(formattedArr).not.toContain("secret-item");
+    expect(formattedArr).not.toContain("my-password");
   });
 
   it("never throws on null-prototype objects with broken getters/toJSON or broken toString", () => {

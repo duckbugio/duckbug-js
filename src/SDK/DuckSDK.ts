@@ -1,6 +1,7 @@
 import type {
   DuckBugErrorEvent,
   DuckBugLogEvent,
+  IngestJsonValue,
   IngestSharedMetadata,
 } from "../contract";
 import type {
@@ -92,9 +93,19 @@ export class DuckSDK {
     this.emitLog(logLevel.FATAL, tag, payload);
   }
 
-  quack(tag: string, error: Error) {
+  quack(
+    tag: string,
+    error: Error,
+    metadata?: { context?: unknown; extra?: unknown },
+  ) {
     const time = Date.now();
     const built = processError(error, tag, time);
+    if (metadata?.context !== undefined) {
+      built.context = metadata.context as IngestJsonValue;
+    }
+    if (metadata?.extra !== undefined) {
+      built.extra = metadata.extra as IngestJsonValue;
+    }
     const merged = this.mergeScope(built);
     const finalized = finalizeIngestEvent(merged, {
       extraSensitiveKeys: this.extraSensitiveKeys,

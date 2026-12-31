@@ -16,7 +16,7 @@ export function safeToString(value: unknown): string {
 
 /**
  * Serializes a value to a valid JSON string without throwing on circular references
- * or BigInt. Intended for wire transport (`fetch` JSON body) and formatting fallbacks.
+ * or BigInt. Intended for wire transport (`fetch` JSON body).
  * Throws a `TypeError` when `JSON.stringify` produces `undefined` (e.g. top-level
  * `undefined`, function, symbol, or `toJSON()` returning `undefined`).
  */
@@ -50,8 +50,10 @@ export function safeJsonStringify(value: unknown): string {
 }
 
 /**
- * Formats an arbitrary JS value into a string without throwing on circular
- * references, BigInt values, null-prototype objects, or broken getters/`toJSON`/`toString` methods.
+ * Formats an arbitrary JS value into a safe summary string without serializing
+ * object properties (preventing sensitive data leakage) and without throwing on
+ * circular references, BigInt values, null-prototype objects, or broken
+ * getters/`toJSON`/`toString` methods.
  */
 export function formatUnknownValue(value: unknown): string {
   if (typeof value === "string") {
@@ -59,7 +61,10 @@ export function formatUnknownValue(value: unknown): string {
   }
   if (value instanceof Error) {
     try {
-      return value.message ? `${value.name}: ${value.message}` : value.name;
+      const formatted = value.message
+        ? `${value.name}: ${value.message}`
+        : value.name;
+      return formatted || "[Error]";
     } catch {
       return safeToString(value);
     }
@@ -68,8 +73,8 @@ export function formatUnknownValue(value: unknown): string {
     return safeToString(value);
   }
   try {
-    return safeJsonStringify(value);
+    return Object.prototype.toString.call(value);
   } catch {
-    return safeToString(value);
+    return "[Unserializable]";
   }
 }

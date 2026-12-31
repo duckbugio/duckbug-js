@@ -235,6 +235,88 @@ describe("DuckBugProvider", () => {
         }),
       );
     });
+
+    it("should never emit empty message when first argument is an empty string", () => {
+      spyOn(Date, "now").mockReturnValue(54321);
+
+      provider.log("");
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "[Empty]",
+        }),
+      );
+      const emptyCall = mockService.sendLog.mock.calls.at(-1)?.[0];
+      expect(emptyCall.context).toBeUndefined();
+
+      provider.log("", "details");
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "details",
+        }),
+      );
+      const detailsCall = mockService.sendLog.mock.calls.at(-1)?.[0];
+      expect(detailsCall.context).toBeUndefined();
+
+      provider.log(["", "details", { a: 1 }]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "details",
+          context: { a: 1 },
+        }),
+      );
+
+      provider.log(["", { a: 1, password: "secret" }]);
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.INFO,
+          message: "[Empty]",
+          context: { a: 1, password: "***" },
+        }),
+      );
+
+      provider.error("", new Error("boom"), { code: 500 });
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          time: 54321,
+          level: logLevel.ERROR,
+          message: "Error: boom",
+          context: { code: 500 },
+        }),
+      );
+    });
+
+    it("should not throw synchronously when logging objects or arrays with throwing getters", () => {
+      spyOn(Date, "now").mockReturnValue(54321);
+
+      const brokenObj = Object.create(null);
+      brokenObj.safe = "ok";
+      brokenObj.password = "secret";
+      Object.defineProperty(brokenObj, "bad", {
+        enumerable: true,
+        get() {
+          throw new Error("getter failed");
+        },
+      });
+
+      expect(() => provider.error(brokenObj)).not.toThrow();
+      expect(mockService.sendLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          message: "[Object]",
+          context: {
+            safe: "ok",
+            password: "***",
+            bad: "[Unserializable]",
+          },
+        }),
+      );
+    });
   });
 
   describe("log", () => {

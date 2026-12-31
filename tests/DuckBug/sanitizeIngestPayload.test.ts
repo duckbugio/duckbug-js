@@ -149,4 +149,100 @@ describe("sanitizeIngestPayload", () => {
     expect(out.a).toBe("[object Object]");
     expect(out.b).toBe("[Unserializable]");
   });
+
+  it("handles throwing getters on objects and arrays without throwing", () => {
+    const objWithThrowingGetter: Record<string, unknown> = {
+      ok: "visible",
+      password: "secret",
+    };
+    Object.defineProperty(objWithThrowingGetter, "bad", {
+      enumerable: true,
+      get() {
+        throw new Error("getter failed");
+      },
+    });
+    Object.defineProperty(objWithThrowingGetter, "token", {
+      enumerable: true,
+      get() {
+        throw new Error("sensitive getter failed");
+      },
+    });
+
+    const nullProtoBrokenGetter = Object.create(null);
+    nullProtoBrokenGetter.safe = 1;
+    Object.defineProperty(nullProtoBrokenGetter, "boom", {
+      enumerable: true,
+      get() {
+        throw new Error("null-proto getter failed");
+      },
+    });
+
+    const arrWithThrowingGetter: unknown[] = ["first", "placeholder", "third"];
+    Object.defineProperty(arrWithThrowingGetter, 1, {
+      enumerable: true,
+      get() {
+        throw new Error("array getter failed");
+      },
+    });
+
+    const out = sanitizeIngestPayload({
+      obj: objWithThrowingGetter,
+      nullProto: nullProtoBrokenGetter,
+      arr: arrWithThrowingGetter,
+    }) as Record<string, unknown>;
+
+    expect(out).toEqual({
+      obj: {
+        ok: "visible",
+        password: "***",
+        bad: "[Unserializable]",
+        token: "***",
+      },
+      nullProto: {
+        safe: 1,
+        boom: "[Unserializable]",
+      },
+      arr: ["first", "[Unserializable]", "third"],
+    });
+  });
+
+  it("falls back safely when String/Number/Boolean/BigInt valueOf or Proxy traps throw", () => {
+    const fakeStr = Object.create(String.prototype);
+    const fakeNum = Object.create(Number.prototype);
+    const fakeBool = Object.create(Boolean.prototype);
+    const fakeBigInt = Object.create(BigInt.prototype);
+
+    const brokenStrWrapper = Object.assign(Object("abc"), {
+      valueOf() {
+        throw new Error("valueOf failed");
+      },
+    });
+
+    const hostileProxy = new Proxy(
+      {},
+      {
+        ownKeys() {
+          throw new Error("ownKeys failed");
+        },
+      },
+    );
+
+    const out = sanitizeIngestPayload({
+      fakeStr,
+      fakeNum,
+      fakeBool,
+      fakeBigInt,
+      brokenStrWrapper,
+      hostileProxy,
+    }) as Record<string, unknown>;
+
+    expect(out).toEqual({
+      fakeStr: "[object Object]",
+      fakeNum: "[object Object]",
+      fakeBool: "[object Object]",
+      fakeBigInt: "[object Object]",
+      brokenStrWrapper: "abc",
+      hostileProxy: "[object Object]",
+    });
+  });
 });

@@ -159,7 +159,7 @@ export class DuckBugProvider implements Provider {
       const formatted = err.message ? `${err.name}: ${err.message}` : err.name;
       return formatted || "[Error]";
     } catch {
-      return safeToString(err);
+      return safeToString(err) || "[Error]";
     }
   }
 
@@ -172,6 +172,41 @@ export class DuckBugProvider implements Provider {
       /* ignore proxy traps */
     }
     return "[Object]";
+  }
+
+  private extractFallbackMessage(
+    candidates: unknown[],
+    fallbackMarker: string,
+  ): {
+    message: string;
+    context?: DuckBugLogEvent["context"];
+  } {
+    const stringIdx = candidates.findIndex(
+      (arg): arg is string => typeof arg === "string" && arg.length > 0,
+    );
+    if (stringIdx !== -1) {
+      const remaining = candidates.filter((_, i) => i !== stringIdx);
+      return {
+        message: candidates[stringIdx] as string,
+        ...this.normalizedContextPayload(remaining),
+      };
+    }
+
+    const errorIdx = candidates.findIndex(
+      (arg): arg is Error => arg instanceof Error,
+    );
+    if (errorIdx !== -1) {
+      const remaining = candidates.filter((_, i) => i !== errorIdx);
+      return {
+        message: this.formatErrorMessage(candidates[errorIdx] as Error),
+        ...this.normalizedContextPayload(remaining),
+      };
+    }
+
+    return {
+      message: fallbackMarker,
+      ...this.normalizedContextPayload(candidates),
+    };
   }
 
   private extractConsoleLogPayload(rawArgs: unknown[]): {
@@ -189,10 +224,13 @@ export class DuckBugProvider implements Provider {
     const [first, ...rest] = args;
 
     if (typeof first === "string") {
-      return {
-        message: first,
-        ...this.normalizedContextPayload(rest),
-      };
+      if (first.length > 0) {
+        return {
+          message: first,
+          ...this.normalizedContextPayload(rest),
+        };
+      }
+      return this.extractFallbackMessage(rest, "[Empty]");
     }
 
     if (first instanceof Error) {
@@ -204,37 +242,12 @@ export class DuckBugProvider implements Provider {
 
     if (first === null || typeof first !== "object") {
       return {
-        message: safeToString(first),
+        message: safeToString(first) || "[Empty]",
         ...this.normalizedContextPayload(rest),
       };
     }
 
-    const stringIdx = args.findIndex(
-      (arg): arg is string => typeof arg === "string" && arg.length > 0,
-    );
-    if (stringIdx !== -1) {
-      const remaining = args.filter((_, i) => i !== stringIdx);
-      return {
-        message: args[stringIdx] as string,
-        ...this.normalizedContextPayload(remaining),
-      };
-    }
-
-    const errorIdx = args.findIndex(
-      (arg): arg is Error => arg instanceof Error,
-    );
-    if (errorIdx !== -1) {
-      const remaining = args.filter((_, i) => i !== errorIdx);
-      return {
-        message: this.formatErrorMessage(args[errorIdx] as Error),
-        ...this.normalizedContextPayload(remaining),
-      };
-    }
-
-    return {
-      message: this.shortObjectMarker(first),
-      ...this.normalizedContextPayload(args),
-    };
+    return this.extractFallbackMessage(args, this.shortObjectMarker(first));
   }
 
   private getTimeStamp(): number {

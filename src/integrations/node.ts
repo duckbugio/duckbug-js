@@ -19,9 +19,15 @@ export function registerNodeGlobalErrorHandlers(
   const exceptionTag = options.exceptionTag ?? "uncaughtException";
 
   const onRejection = (reason: unknown) => {
-    const err =
-      reason instanceof Error ? reason : new Error(formatUnknownValue(reason));
-    options.duck.quack(rejectionTag, err);
+    if (reason instanceof Error) {
+      options.duck.quack(rejectionTag, reason);
+    } else if (reason !== null && typeof reason === "object") {
+      options.duck.quack(rejectionTag, new Error(formatUnknownValue(reason)), {
+        extra: reason,
+      });
+    } else {
+      options.duck.quack(rejectionTag, new Error(formatUnknownValue(reason)));
+    }
     void options.duck.flush();
   };
 
