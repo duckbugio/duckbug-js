@@ -118,11 +118,11 @@ export class DuckBugProvider implements Provider {
     this.sendConsoleLog(logLevel.INFO, args);
   }
 
-  private sendConsoleLog(level: LogLevel, rawArgs: unknown[]): void {
+  private sendConsoleLog(level: LogLevel, args: unknown[]): void {
     this.sendLog({
       time: this.getTimeStamp(),
       level,
-      ...this.extractConsoleLogPayload(rawArgs),
+      ...this.extractConsoleLogPayload(args),
     });
   }
 
@@ -209,14 +209,10 @@ export class DuckBugProvider implements Provider {
     };
   }
 
-  private extractConsoleLogPayload(rawArgs: unknown[]): {
+  private extractConsoleLogPayload(args: unknown[]): {
     message: string;
     context?: DuckBugLogEvent["context"];
   } {
-    // LogProvider invokes plugin.log/warn/error with the console args array as a single argument.
-    const args =
-      rawArgs.length === 1 && Array.isArray(rawArgs[0]) ? rawArgs[0] : rawArgs;
-
     if (args.length === 0) {
       return { message: "undefined" };
     }
