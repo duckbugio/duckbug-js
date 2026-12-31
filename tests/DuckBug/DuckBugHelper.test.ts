@@ -27,7 +27,8 @@ describe("DuckBugHelper", () => {
         },
         stacktraceAsString: error.stack,
         exception: { type: "Error", message: "Test error message" },
-        platform: "node",
+        handled: true,
+        mechanism: "manual",
         sdk: { ...SDK_IDENTITY },
       });
     });
@@ -50,7 +51,8 @@ describe("DuckBugHelper", () => {
         },
         stacktraceAsString: "",
         exception: { type: "Error", message: "Error without stack" },
-        platform: "node",
+        handled: true,
+        mechanism: "manual",
         sdk: { ...SDK_IDENTITY },
       });
     });
@@ -87,6 +89,33 @@ describe("DuckBugHelper", () => {
       const result = processError(error, "json", 1);
 
       expect(result.extra).toEqual({ reason: "timeout", ms: 500 });
+    });
+
+    it("should apply explicit handled, mechanism, and platform options", () => {
+      const error = new Error("Crash");
+
+      const result = processError(error, "crash", 42, {
+        handled: false,
+        mechanism: "uncaughtException",
+        platform: "browser",
+      });
+
+      expect(result.handled).toBe(false);
+      expect(result.mechanism).toBe("uncaughtException");
+      expect(result.platform).toBe("browser");
+    });
+
+    it("should omit platform and default mechanism when blank options given", () => {
+      const error = new Error("Blank options");
+
+      const result = processError(error, "tag", 42, {
+        mechanism: "   ",
+        platform: "   ",
+      });
+
+      expect(result.handled).toBe(true);
+      expect(result.mechanism).toBe("manual");
+      expect(result.platform).toBeUndefined();
     });
   });
 

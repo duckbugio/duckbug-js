@@ -7,6 +7,7 @@ import {
   type LogLevel,
   logLevel,
   type Provider,
+  type QuackOptions,
   type SendEventMeta,
 } from "../SDK";
 import type { DuckBugConfig } from "./DuckBugConfig";
@@ -139,8 +140,12 @@ export class DuckBugProvider implements Provider {
     });
   }
 
-  quack(tag: string, error: Error): void {
-    const errorRequest = processError(error, tag, this.getTimeStamp());
+  quack(tag: string, error: Error, options?: QuackOptions): void {
+    const errorRequest = processError(error, tag, this.getTimeStamp(), {
+      handled: options?.handled,
+      mechanism: options?.mechanism,
+      platform: "node",
+    });
     this.sendError(errorRequest);
   }
 

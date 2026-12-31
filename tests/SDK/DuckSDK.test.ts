@@ -387,6 +387,9 @@ describe("DuckSDK", () => {
         expect.objectContaining({
           message: "Test error",
           dTags: [tag],
+          handled: true,
+          mechanism: "manual",
+          platform: "node",
         }),
         SDK_SKIP_PIPELINE,
       );
@@ -403,9 +406,183 @@ describe("DuckSDK", () => {
         expect.objectContaining({
           message: "Type error test",
           dTags: [tag],
+          handled: true,
+          mechanism: "manual",
         }),
         SDK_SKIP_PIPELINE,
       );
+    });
+
+    it("should allow overriding handled and mechanism via options", () => {
+      const error = new Error("Unhandled crash");
+
+      sdk.quack("crash", error, {
+        handled: false,
+        mechanism: "uncaughtException",
+      });
+
+      expect(mockProvider1.sendError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "Unhandled crash",
+          dTags: ["crash"],
+          handled: false,
+          mechanism: "uncaughtException",
+        }),
+        SDK_SKIP_PIPELINE,
+      );
+    });
+  });
+
+  describe("setScope platform resolution", () => {
+    beforeEach(() => {
+      sdk = new DuckSDK(providers);
+    });
+
+    it("defaults platform to node on logs and errors when unset", () => {
+      sdk.log("LOG_DEFAULT");
+      sdk.quack("ERR_DEFAULT", new Error("boom"));
+
+      expect(mockProvider1.sendLog).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: "node" }),
+        SDK_SKIP_PIPELINE,
+      );
+      expect(mockProvider1.sendError).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: "node" }),
+        SDK_SKIP_PIPELINE,
+      );
+    });
+
+    it("applies setScope platform to logs and errors", () => {
+      sdk.setScope({ platform: "browser" });
+
+      sdk.log("BROWSER_LOG");
+      sdk.warn("BROWSER_WARN");
+      sdk.error("BROWSER_ERR_LOG");
+      sdk.quack("BROWSER_ERR", new Error("browser boom"));
+
+      expect(mockProvider1.sendLog).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          message: "BROWSER_LOG",
+          platform: "browser",
+        }),
+        SDK_SKIP_PIPELINE,
+      );
+      expect(mockProvider1.sendLog).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          message: "BROWSER_WARN",
+          platform: "browser",
+        }),
+        SDK_SKIP_PIPELINE,
+      );
+      expect(mockProvider1.sendLog).toHaveBeenNthCalledWith(
+        3,
+        expect.objectContaining({
+          message: "BROWSER_ERR_LOG",
+          platform: "browser",
+        }),
+        SDK_SKIP_PIPELINE,
+      );
+      expect(mockProvider1.sendError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "browser boom",
+          platform: "browser",
+        }),
+        SDK_SKIP_PIPELINE,
+      );
+    });
+
+    it("applies mobile platform from setScope on Duck.captureException", () => {
+      const duck = new Duck(providers);
+      duck.setScope({ platform: "ios" });
+
+      duck.captureException(new Error("ios crash"));
+
+      expect(mockProvider1.sendError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "ios crash",
+          platform: "ios",
+          handled: true,
+          mechanism: "manual",
+        }),
+        SDK_SKIP_PIPELINE,
+      );
+    });
+
+    it("prefers per-event _duck.scope.platform over setScope platform", () => {
+      sdk.setScope({ platform: "browser" });
+
+      sdk.warn("OVERRIDE_PLATFORM", {
+        _duck: { scope: { platform: "ios" } },
+      });
+
+      expect(mockProvider1.sendLog).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: "ios" }),
+        SDK_SKIP_PIPELINE,
+      );
+    });
+
+    it("preserves setScope platform when _duck.scope omits or blanks platform", () => {
+      sdk.setScope({ platform: "android" });
+
+      sdk.warn("OTHER_SCOPE_FIELD", {
+        _duck: { scope: { release: "2.0.0" } },
+      });
+      sdk.warn("UNDEFINED_PLATFORM", {
+        _duck: { scope: { platform: undefined } },
+      });
+      sdk.warn("EMPTY_PLATFORM", {
+        _duck: { scope: { platform: "" } },
+      });
+
+      expect(mockProvider1.sendLog).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ platform: "android", release: "2.0.0" }),
+        SDK_SKIP_PIPELINE,
+      );
+      expect(mockProvider1.sendLog).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ platform: "android" }),
+        SDK_SKIP_PIPELINE,
+      );
+      expect(mockProvider1.sendLog).toHaveBeenNthCalledWith(
+        3,
+        expect.objectContaining({ platform: "android" }),
+        SDK_SKIP_PIPELINE,
+      );
+    });
+
+    it("falls back to node when setScope clears platform", () => {
+      sdk.setScope({ platform: "browser" });
+      sdk.setScope({ platform: undefined });
+
+      sdk.log("CLEARED_PLATFORM");
+      sdk.quack("CLEARED_ERR", new Error("cleared"));
+
+      expect(mockProvider1.sendLog).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: "node" }),
+        SDK_SKIP_PIPELINE,
+      );
+      expect(mockProvider1.sendError).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: "node" }),
+        SDK_SKIP_PIPELINE,
+      );
+    });
+
+    it("passes resolved platform to beforeSend", () => {
+      let seenPlatform: string | undefined;
+      sdk = new DuckSDK(providers, undefined, {
+        beforeSend: (arg) => {
+          seenPlatform = arg.event.platform;
+          return arg.event;
+        },
+      });
+      sdk.setScope({ platform: "browser" });
+
+      sdk.log("BEFORE_SEND_PLATFORM");
+
+      expect(seenPlatform).toBe("browser");
     });
   });
 
@@ -458,6 +635,8 @@ describe("DuckSDK", () => {
         expect.objectContaining({
           message: "cap",
           dTags: ["error"],
+          handled: true,
+          mechanism: "manual",
         }),
         SDK_SKIP_PIPELINE,
       );
@@ -467,7 +646,27 @@ describe("DuckSDK", () => {
       const duck = new Duck(providers);
       duck.captureException(new Error("x"), "my_tag");
       expect(mockProvider1.sendError).toHaveBeenCalledWith(
-        expect.objectContaining({ dTags: ["my_tag"] }),
+        expect.objectContaining({
+          dTags: ["my_tag"],
+          handled: true,
+          mechanism: "manual",
+        }),
+        SDK_SKIP_PIPELINE,
+      );
+    });
+
+    it("forwards handled and mechanism options to quack", () => {
+      const duck = new Duck(providers);
+      duck.captureException(new Error("x"), "global", {
+        handled: false,
+        mechanism: "window.onerror",
+      });
+      expect(mockProvider1.sendError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dTags: ["global"],
+          handled: false,
+          mechanism: "window.onerror",
+        }),
         SDK_SKIP_PIPELINE,
       );
     });

@@ -115,6 +115,12 @@ export function parseError(error: Error): ParsedError {
   };
 }
 
+export type ProcessErrorOptions = {
+  handled?: boolean;
+  mechanism?: string;
+  platform?: string;
+};
+
 /**
  * Builds a canonical DuckBug error event: {@link error.message} is the primary
  * `message` field; `tag` is sent as `dTags` for grouping/search.
@@ -123,12 +129,18 @@ export function processError(
   error: Error,
   tag: string,
   time: number,
+  options?: ProcessErrorOptions,
 ): DuckBugErrorEvent {
   const parsed = parseError(error);
   const message =
     typeof error.message === "string" && error.message.length > 0
       ? error.message
       : "Error";
+  const mechanism =
+    typeof options?.mechanism === "string" &&
+    options.mechanism.trim().length > 0
+      ? options.mechanism
+      : "manual";
 
   const event: DuckBugErrorEvent = {
     time,
@@ -141,9 +153,17 @@ export function processError(
       type: error.name,
       message: error.message,
     },
-    platform: "node",
+    handled: options?.handled ?? true,
+    mechanism,
     sdk: { ...SDK_IDENTITY },
   };
+
+  if (
+    typeof options?.platform === "string" &&
+    options.platform.trim().length > 0
+  ) {
+    event.platform = options.platform;
+  }
 
   if (tag.length > 0) {
     event.dTags = [tag];

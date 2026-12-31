@@ -252,6 +252,23 @@ describe("DuckBugProvider", () => {
         type: "Error",
         message: "Something went wrong",
       });
+      expect(callArgs).toHaveProperty("handled", true);
+      expect(callArgs).toHaveProperty("mechanism", "manual");
+      expect(callArgs).toHaveProperty("platform", "node");
+    });
+
+    it("should forward explicit handled and mechanism options", () => {
+      spyOn(Date, "now").mockReturnValue(1234567890);
+
+      provider.quack("CRASH", new Error("Fatal crash"), {
+        handled: false,
+        mechanism: "uncaughtException",
+      });
+
+      const callArgs = mockService.sendError.mock.calls[0][0];
+      expect(callArgs).toHaveProperty("handled", false);
+      expect(callArgs).toHaveProperty("mechanism", "uncaughtException");
+      expect(callArgs).toHaveProperty("platform", "node");
     });
 
     it("should handle error without stack trace", () => {

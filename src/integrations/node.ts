@@ -24,12 +24,18 @@ export function registerNodeGlobalErrorHandlers(
         : new Error(
             typeof reason === "string" ? reason : JSON.stringify(reason),
           );
-    options.duck.quack(rejectionTag, err);
+    options.duck.quack(rejectionTag, err, {
+      handled: false,
+      mechanism: "unhandledRejection",
+    });
     void options.duck.flush();
   };
 
   const onException = (err: Error) => {
-    options.duck.quack(exceptionTag, err);
+    options.duck.quack(exceptionTag, err, {
+      handled: false,
+      mechanism: "uncaughtException",
+    });
     void options.duck.flush();
   };
 
