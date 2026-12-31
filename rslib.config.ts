@@ -6,7 +6,6 @@ const packageJson = JSON.parse(
 
 const define = {
   __DUCKBUG_SDK_VERSION__: JSON.stringify(packageJson.version),
-  "typeof __DUCKBUG_SDK_VERSION__": JSON.stringify("string"),
 };
 
 export default {

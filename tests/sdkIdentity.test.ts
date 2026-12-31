@@ -96,4 +96,17 @@ describe("sdkIdentity", () => {
       version: packageJson.version,
     });
   }, 30_000);
+
+  it("replaces build-time version macro in both ESM and CJS artifacts", () => {
+    ensureBuilt();
+    const expectedLiteral = JSON.stringify(packageJson.version);
+    for (const relPath of [
+      "dist/esm/sdkIdentity.js",
+      "dist/cjs/sdkIdentity.cjs",
+    ]) {
+      const compiled = readFileSync(join(rootDir, relPath), "utf8");
+      expect(compiled).not.toContain("__DUCKBUG_SDK_VERSION__");
+      expect(compiled).toContain(expectedLiteral);
+    }
+  }, 30_000);
 });
