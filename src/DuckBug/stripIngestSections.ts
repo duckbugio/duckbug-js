@@ -1,4 +1,8 @@
-import type { DuckBugErrorEvent, DuckBugLogEvent } from "../contract";
+import type {
+  DuckBugErrorEvent,
+  DuckBugLogEvent,
+  DuckBugTransactionEvent,
+} from "../contract";
 
 /** Top-level ingest fields that may be omitted before send (duckbug-sdk-spec privacy). */
 export type StrippableIngestSection =
@@ -14,7 +18,7 @@ export type StrippableIngestSection =
   | "env";
 
 export function stripIngestSections<
-  E extends DuckBugLogEvent | DuckBugErrorEvent,
+  E extends DuckBugLogEvent | DuckBugErrorEvent | DuckBugTransactionEvent,
 >(event: E, sections: StrippableIngestSection[] | undefined): E {
   if (sections === undefined || sections.length === 0) {
     return event;

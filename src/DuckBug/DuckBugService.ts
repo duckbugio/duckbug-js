@@ -1,4 +1,8 @@
-import type { DuckBugErrorEvent, DuckBugLogEvent } from "../contract";
+import type {
+  DuckBugErrorEvent,
+  DuckBugLogEvent,
+  DuckBugTransactionEvent,
+} from "../contract";
 import type { DuckBugConfig } from "./DuckBugConfig";
 import { ensureEventId } from "./ensureEventId";
 import {
@@ -6,6 +10,7 @@ import {
   ingestErrorsUrl,
   ingestLogsBatchUrl,
   ingestLogsUrl,
+  ingestTransactionsUrl,
   parseDuckBugIngestDsn,
 } from "./parseDuckBugDsn";
 import { safeJsonStringify } from "./safeJsonStringify";
@@ -135,6 +140,7 @@ function resolveTimeoutMs(raw: number | undefined): number {
 export class DuckBugService {
   private readonly logsUrl: string;
   private readonly errorsUrl: string;
+  private readonly transactionsUrl: string;
   private readonly logsBatchUrl: string;
   private readonly errorsBatchUrl: string;
   private readonly maxBatchSize: number;
@@ -149,11 +155,13 @@ export class DuckBugService {
 
   private logChain: Promise<void> = Promise.resolve();
   private errorChain: Promise<void> = Promise.resolve();
+  private transactionChain: Promise<void> = Promise.resolve();
 
   constructor(config: DuckBugConfig) {
     const parsed = parseDuckBugIngestDsn(config.dsn);
     this.logsUrl = ingestLogsUrl(parsed);
     this.errorsUrl = ingestErrorsUrl(parsed);
+    this.transactionsUrl = ingestTransactionsUrl(parsed);
     this.logsBatchUrl = ingestLogsBatchUrl(parsed);
     this.errorsBatchUrl = ingestErrorsBatchUrl(parsed);
     this.maxBatchSize = config.transport?.maxBatchSize ?? 1;
@@ -194,9 +202,25 @@ export class DuckBugService {
     });
   }
 
-  /** Drains queued events for both logs and errors. Safe to call multiple times. */
+  /**
+   * Transactions go out one at a time whatever `maxBatchSize` says, because
+   * ingest has no batch route for them. See {@link DuckBugService.sendLog} for
+   * why the id is assigned here.
+   */
+  sendTransaction(transaction: DuckBugTransactionEvent): void {
+    const event = ensureEventId(transaction);
+    this.transactionChain = this.transactionChain
+      .then(() => this.postOne(this.transactionsUrl, [event], "transaction"))
+      .catch(() => undefined);
+  }
+
+  /** Drains queued logs, errors and transactions. Safe to call multiple times. */
   flush(): Promise<void> {
-    return Promise.all([this.flushLogs(), this.flushErrors()]).then(() => {
+    return Promise.all([
+      this.flushLogs(),
+      this.flushErrors(),
+      this.transactionChain,
+    ]).then(() => {
       return undefined;
     });
   }
@@ -309,7 +333,10 @@ export class DuckBugService {
   }
 
   /** An event that cannot be serialized is reported alone, not with its batch. */
-  private serialize(body: unknown, kind: "log" | "error"): string | undefined {
+  private serialize(
+    body: unknown,
+    kind: TransportFailureInfo["kind"],
+  ): string | undefined {
     try {
       return safeJsonStringify(body);
     } catch (e) {
@@ -322,7 +349,7 @@ export class DuckBugService {
   private async postOne(
     url: string,
     queue: unknown[],
-    kind: "log" | "error",
+    kind: TransportFailureInfo["kind"],
   ): Promise<void> {
     const body = this.serialize(queue.shift(), kind);
     if (body !== undefined) {
@@ -334,7 +361,7 @@ export class DuckBugService {
   private async postBatch(
     url: string,
     queue: unknown[],
-    kind: "log" | "error",
+    kind: TransportFailureInfo["kind"],
   ): Promise<void> {
     const limit = Math.min(this.maxBatchSize, MAX_BACKEND_BATCH);
     const parts: string[] = [];
@@ -358,7 +385,7 @@ export class DuckBugService {
   private async postWithRetry(
     url: string,
     serializedBody: string,
-    kind: "log" | "error",
+    kind: TransportFailureInfo["kind"],
     itemCount: number,
   ): Promise<void> {
     let lastErr: unknown = new Error("unknown transport failure");

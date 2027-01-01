@@ -1,6 +1,7 @@
 import type {
   DuckBugErrorEvent,
   DuckBugLogEvent,
+  DuckBugTransactionEvent,
   IngestJsonValue,
 } from "../contract";
 import {
@@ -71,6 +72,17 @@ export class DuckBugProvider implements Provider {
       stripSections: this.ingestConfig.stripSections,
     });
     this.service.sendError(prepared);
+  }
+
+  /** `beforeSend` does not see transactions; use `beforeSendTransaction` of {@link Duck}. */
+  sendTransaction(event: DuckBugTransactionEvent, meta?: SendEventMeta): void {
+    this.service.sendTransaction(
+      meta?.skipPrivacyPipeline
+        ? event
+        : finalizeIngestEvent(event, {
+            extraSensitiveKeys: this.ingestConfig.extraSensitiveKeys,
+          }),
+    );
   }
 
   private trackPendingBeforeSend(task: Promise<void>): void {

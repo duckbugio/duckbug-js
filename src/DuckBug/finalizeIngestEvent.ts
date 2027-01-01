@@ -1,4 +1,8 @@
-import type { DuckBugErrorEvent, DuckBugLogEvent } from "../contract";
+import type {
+  DuckBugErrorEvent,
+  DuckBugLogEvent,
+  DuckBugTransactionEvent,
+} from "../contract";
 import { SDK_IDENTITY } from "../sdkIdentity";
 import { ensureEventId } from "./ensureEventId";
 import { sanitizeIngestPayload } from "./sanitizeIngestPayload";
@@ -12,9 +16,12 @@ export type FinalizeIngestOptions = {
   stripSections?: StrippableIngestSection[];
 };
 
-function withDefaultSdk<E extends DuckBugLogEvent | DuckBugErrorEvent>(
-  event: E,
-): E {
+type IngestEvent =
+  | DuckBugLogEvent
+  | DuckBugErrorEvent
+  | DuckBugTransactionEvent;
+
+function withDefaultSdk<E extends IngestEvent>(event: E): E {
   if (event.sdk !== undefined) {
     return event;
   }
@@ -33,14 +40,15 @@ export function finalizeIngestEvent(
   options?: FinalizeIngestOptions,
 ): DuckBugErrorEvent;
 export function finalizeIngestEvent(
-  event: DuckBugLogEvent | DuckBugErrorEvent,
+  event: DuckBugTransactionEvent,
+  options?: FinalizeIngestOptions,
+): DuckBugTransactionEvent;
+export function finalizeIngestEvent(
+  event: IngestEvent,
   options: FinalizeIngestOptions = {},
-): DuckBugLogEvent | DuckBugErrorEvent {
+): IngestEvent {
   const withSdk = withDefaultSdk(event);
   const stripped = stripIngestSections(withSdk, options.stripSections);
-  const sanitized = sanitizeIngestPayload(
-    stripped,
-    options.extraSensitiveKeys,
-  ) as DuckBugLogEvent | DuckBugErrorEvent;
+  const sanitized = sanitizeIngestPayload(stripped, options.extraSensitiveKeys);
   return ensureEventId(sanitized);
 }
