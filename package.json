@@ -1,6 +1,7 @@
 {
   "name": "@duckbug/js",
   "version": "1.1.1",
+  "homepage": "https://duckbug.io",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/duckbugio/duckbug-js.git"
