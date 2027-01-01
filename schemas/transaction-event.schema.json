@@ -55,36 +55,15 @@
     },
     "context": {
       "description": "Any JSON value.",
-      "type": [
-        "object",
-        "array",
-        "string",
-        "number",
-        "boolean",
-        "null"
-      ]
+      "type": ["object", "array", "string", "number", "boolean", "null"]
     },
     "measurements": {
       "description": "Any JSON value.",
-      "type": [
-        "object",
-        "array",
-        "string",
-        "number",
-        "boolean",
-        "null"
-      ]
+      "type": ["object", "array", "string", "number", "boolean", "null"]
     },
     "spans": {
       "description": "Child spans.",
-      "type": [
-        "object",
-        "array",
-        "string",
-        "number",
-        "boolean",
-        "null"
-      ]
+      "type": ["object", "array", "string", "number", "boolean", "null"]
     },
     "release": {
       "type": "string"
@@ -109,47 +88,19 @@
     },
     "user": {
       "description": "Any JSON value.",
-      "type": [
-        "object",
-        "array",
-        "string",
-        "number",
-        "boolean",
-        "null"
-      ]
+      "type": ["object", "array", "string", "number", "boolean", "null"]
     },
     "sdk": {
       "description": "Any JSON value.",
-      "type": [
-        "object",
-        "array",
-        "string",
-        "number",
-        "boolean",
-        "null"
-      ]
+      "type": ["object", "array", "string", "number", "boolean", "null"]
     },
     "runtime": {
       "description": "Any JSON value.",
-      "type": [
-        "object",
-        "array",
-        "string",
-        "number",
-        "boolean",
-        "null"
-      ]
+      "type": ["object", "array", "string", "number", "boolean", "null"]
     },
     "extra": {
       "description": "Any JSON value.",
-      "type": [
-        "object",
-        "array",
-        "string",
-        "number",
-        "boolean",
-        "null"
-      ]
+      "type": ["object", "array", "string", "number", "boolean", "null"]
     }
   }
 }

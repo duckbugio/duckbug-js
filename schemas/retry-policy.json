@@ -46,32 +46,72 @@
       "retry": false,
       "why": "The request was rejected: a malformed payload, an eventId that is not a uuid4, too many batch items or a wrong ingest key."
     },
-    { "status": 401, "retry": false, "why": "An edge or proxy asked for credentials; DuckBug itself answers a wrong ingest key with 400. Only a config change fixes it." },
-    { "status": 403, "retry": false, "why": "The organization has no active event allowance. Only its owner can change that." },
-    { "status": 404, "retry": false, "why": "The project or route does not exist at this DSN." },
-    { "status": 408, "retry": true, "why": "Covered by the 408 rule: the receiving side timed out on the body." },
+    {
+      "status": 401,
+      "retry": false,
+      "why": "An edge or proxy asked for credentials; DuckBug itself answers a wrong ingest key with 400. Only a config change fixes it."
+    },
+    {
+      "status": 403,
+      "retry": false,
+      "why": "The organization has no active event allowance. Only its owner can change that."
+    },
+    {
+      "status": 404,
+      "retry": false,
+      "why": "The project or route does not exist at this DSN."
+    },
+    {
+      "status": 408,
+      "retry": true,
+      "why": "Covered by the 408 rule: the receiving side timed out on the body."
+    },
     {
       "status": 409,
       "retry": false,
       "why": "The event was already ingested under this eventId. The delivery succeeded; repeating it only re-confirms the duplicate."
     },
-    { "status": 413, "retry": false, "why": "The payload is too large. The identical request stays too large." },
-    { "status": 415, "retry": false, "why": "The content type was refused. The identical request keeps the same content type." },
-    { "status": 422, "retry": false, "why": "The payload failed validation. The identical payload fails it again." },
-    { "status": 429, "retry": true, "why": "Covered by the 429 rule: throttling." },
+    {
+      "status": 413,
+      "retry": false,
+      "why": "The payload is too large. The identical request stays too large."
+    },
+    {
+      "status": 415,
+      "retry": false,
+      "why": "The content type was refused. The identical request keeps the same content type."
+    },
+    {
+      "status": 422,
+      "retry": false,
+      "why": "The payload failed validation. The identical payload fails it again."
+    },
+    {
+      "status": 429,
+      "retry": true,
+      "why": "Covered by the 429 rule: throttling."
+    },
     { "status": 500, "retry": true, "why": "Covered by the >= 500 rule." },
     {
       "status": 501,
       "retry": false,
       "why": "The carve-out. This is the one case in the whole table that an allow-list implementation and a rule implementation disagree about, so it is the case that proves the rule was implemented and not guessed."
     },
-    { "status": 502, "retry": true, "why": "Covered by the >= 500 rule: a bad gateway in front of ingest." },
+    {
+      "status": 502,
+      "retry": true,
+      "why": "Covered by the >= 500 rule: a bad gateway in front of ingest."
+    },
     {
       "status": 503,
       "retry": true,
       "why": "Covered by the >= 500 rule. On the ingest routes a 503 is the edge during a rollout - the transient case this predicate exists for. Do not extend the 501 carve-out to it."
     },
-    { "status": 504, "retry": true, "why": "Covered by the >= 500 rule: a gateway timeout upstream of ingest." },
+    {
+      "status": 504,
+      "retry": true,
+      "why": "Covered by the >= 500 rule: a gateway timeout upstream of ingest."
+    },
     {
       "status": 507,
       "retry": true,
