@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://duckbug.io/schemas/transaction-event.schema.json",
+  "title": "DuckBug Transaction Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "traceId",
+    "spanId",
+    "transaction",
+    "op",
+    "startTime",
+    "endTime",
+    "duration"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "traceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "spanId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "parentSpanId": {
+      "type": "string"
+    },
+    "transaction": {
+      "type": "string",
+      "minLength": 1
+    },
+    "op": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string"
+    },
+    "startTime": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "endTime": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "duration": {
+      "description": "Milliseconds.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "context": {
+      "description": "Any JSON value.",
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    },
+    "measurements": {
+      "description": "Any JSON value.",
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    },
+    "spans": {
+      "description": "Child spans.",
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    },
+    "release": {
+      "type": "string"
+    },
+    "environment": {
+      "type": "string"
+    },
+    "dist": {
+      "type": "string"
+    },
+    "platform": {
+      "type": "string"
+    },
+    "serverName": {
+      "type": "string"
+    },
+    "service": {
+      "type": "string"
+    },
+    "requestId": {
+      "type": "string"
+    },
+    "user": {
+      "description": "Any JSON value.",
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    },
+    "sdk": {
+      "description": "Any JSON value.",
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    },
+    "runtime": {
+      "description": "Any JSON value.",
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    },
+    "extra": {
+      "description": "Any JSON value.",
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    }
+  }
+}

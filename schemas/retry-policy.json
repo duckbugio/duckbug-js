@@ -1,0 +1,105 @@
+{
+  "$id": "https://duckbug.io/schemas/retry-policy.json",
+  "title": "DuckBug SDK Retry Policy",
+  "specVersion": "1.0.1",
+  "description": "Canonical answer to a single question: can repeating the identical delivery request plausibly end differently? This file is data, not a JSON Schema. The neighbouring *.schema.json files describe the shape of documents sent to ingest; this one carries the decision itself, so an SDK vendors it and checks its own predicate against it instead of restating the rule in a comment. Normative prose lives in docs/03-privacy-and-delivery.md, section Retry Behavior; when prose and this file disagree, this file wins.",
+  "transportFailure": {
+    "retry": true,
+    "why": "No response was produced at all - a dial, TLS, read or write failure, a client-side timeout or a cancelled request. Nothing was learned about the payload, only about the channel. Every SDK surfaces this differently (a cURL errno with status 0 in duckbug-php, an error from http.Client.Do in duckbug-go, a rejected fetch promise in duckbug-js) and all of them must map it to this case."
+  },
+  "rules": [
+    {
+      "match": { "status": 501 },
+      "retry": false,
+      "why": "The capability is not configured in this DuckBug installation and only an operator can change that. The backend picks 501 over 503 in exactly this case so that clients stop retrying, because 503 would promise that waiting helps. A 501 from an intermediary means the same thing one layer out, so the answer is the same either way."
+    },
+    {
+      "match": { "status": 408 },
+      "retry": true,
+      "why": "The edge ran out of patience while receiving the request body (nginx client_body_timeout and friends). That is a statement about the channel, not a verdict on the payload, and RFC 9110 section 15.5.9 says outright that such a request may be repeated without modification."
+    },
+    {
+      "match": { "status": 429 },
+      "retry": true,
+      "why": "Throttling asks for a later attempt, not for giving up."
+    },
+    {
+      "match": { "statusAtLeast": 500 },
+      "retry": true,
+      "why": "A server-side failure is transient until proven final. This rule deliberately covers statuses no SDK has been taught about, because an installation sits behind whatever edge the customer runs and that edge invents codes of its own."
+    },
+    {
+      "match": { "always": true },
+      "retry": false,
+      "why": "Anything else - including every 4xx other than 408 and 429 - is a verdict on this exact request: rejected, malformed, unauthorized or already ingested. Sending it again cannot change it."
+    }
+  ],
+  "ruleEvaluation": "Rules are ordered and the first match wins; the order is normative. 501 is listed before the >= 500 rule because it is the single carve-out from it. The final rule always matches, so the table is total. An implementation may express this as nested conditionals rather than as a loop, as long as it answers every status the same way.",
+  "cases": [
+    {
+      "status": 200,
+      "retry": false,
+      "why": "A successful response ends the delivery loop before the predicate is consulted. Pinned anyway so that an implementation cannot answer 'retry' here without a test going red."
+    },
+    {
+      "status": 400,
+      "retry": false,
+      "why": "The request was rejected: a malformed payload, an eventId that is not a uuid4, too many batch items or a wrong ingest key."
+    },
+    { "status": 401, "retry": false, "why": "An edge or proxy asked for credentials; DuckBug itself answers a wrong ingest key with 400. Only a config change fixes it." },
+    { "status": 403, "retry": false, "why": "The organization has no active event allowance. Only its owner can change that." },
+    { "status": 404, "retry": false, "why": "The project or route does not exist at this DSN." },
+    { "status": 408, "retry": true, "why": "Covered by the 408 rule: the receiving side timed out on the body." },
+    {
+      "status": 409,
+      "retry": false,
+      "why": "The event was already ingested under this eventId. The delivery succeeded; repeating it only re-confirms the duplicate."
+    },
+    { "status": 413, "retry": false, "why": "The payload is too large. The identical request stays too large." },
+    { "status": 415, "retry": false, "why": "The content type was refused. The identical request keeps the same content type." },
+    { "status": 422, "retry": false, "why": "The payload failed validation. The identical payload fails it again." },
+    { "status": 429, "retry": true, "why": "Covered by the 429 rule: throttling." },
+    { "status": 500, "retry": true, "why": "Covered by the >= 500 rule." },
+    {
+      "status": 501,
+      "retry": false,
+      "why": "The carve-out. This is the one case in the whole table that an allow-list implementation and a rule implementation disagree about, so it is the case that proves the rule was implemented and not guessed."
+    },
+    { "status": 502, "retry": true, "why": "Covered by the >= 500 rule: a bad gateway in front of ingest." },
+    {
+      "status": 503,
+      "retry": true,
+      "why": "Covered by the >= 500 rule. On the ingest routes a 503 is the edge during a rollout - the transient case this predicate exists for. Do not extend the 501 carve-out to it."
+    },
+    { "status": 504, "retry": true, "why": "Covered by the >= 500 rule: a gateway timeout upstream of ingest." },
+    {
+      "status": 507,
+      "retry": true,
+      "why": "A 5xx the SDK was never taught about. Pinned so that nobody turns the rule back into an allow-list without a test going red."
+    },
+    {
+      "status": 521,
+      "retry": true,
+      "why": "A non-standard 5xx invented by a CDN in front of the installation. Pinned for the same reason as 507."
+    },
+    {
+      "status": 599,
+      "retry": true,
+      "why": "The top of the 5xx range. Pinned so the >= 500 rule is not implemented as a bounded 500..504 window."
+    }
+  ],
+  "casesAreNotExhaustive": "The cases are pinned vectors, not the definition. An SDK must answer every possible status from the rules, including statuses absent from this list.",
+  "rationale": {
+    "ruleNotAllowList": "Stated as a rule with one hole rather than as a list of retriable codes on purpose. An allow-list makes every unfamiliar 5xx terminal, and unfamiliar 5xx are exactly what proxies, load balancers and future server versions produce - the traffic that would otherwise pass on its own. Widening an allow-list means shipping a new SDK into every consumer's dependency tree. The cost is asymmetric: being wrong this way costs at most a bounded number of extra requests, being wrong the other way silently loses an event, which is the one failure an error tracker must not have.",
+    "carveOutBoundary": "501 is the only status pulled out of the 5xx range. It is not a claim that the server is unwell, it is a claim that the operator has not turned the capability on. Any proposal to add a second carve-out - 503 is the usual candidate - has to explain why the condition cannot resolve without a human, which is the actual test.",
+    "idempotency": "Retrying is safe only because ingest deduplicates on eventId, and that guarantee is conditional: eventId is optional on the wire, and when it is absent the server mints a fresh one per request, so a retry stores the event twice. An SDK that generates a uuid4 eventId for every event it builds has the guarantee; a caller that drives the transport directly owns the field itself. The server validates the value as uuid4 and answers 400 rather than honouring a non-UUID key.",
+    "retryAfter": "DuckBug sends Retry-After on 429 and on the 503 it answers under load. The header changes the delay, never the decision in this file; the rule is in docs/03-privacy-and-delivery.md, section Retry-After.",
+    "budgetIsNotShared": "This file fixes the decision, not the budget. Attempt counts, backoff shape and whether retries are enabled by default are per-SDK choices driven by whether the transport can run inline on a request path."
+  },
+  "conformance": {
+    "normativeText": "docs/03-privacy-and-delivery.md#retry-behavior",
+    "checklist": "docs/05-language-implementation-checklist.md",
+    "versionCompatibility": "An SDK pins the major.minor of specVersion it implements and compares it against the vendored copy. Equal major.minor means the vendored copy is in sync; a difference means the copy is stale in one direction or the other and the check must fail naming both versions. Patch-level differences are prose-only and must not fail the check.",
+    "comparison": "Parse the vendored JSON and evaluate the SDK predicate against it. Never compare bytes, hashes or formatting: a formatter touching this file must not turn a gate red."
+  }
+}

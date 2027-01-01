@@ -4,7 +4,11 @@
   "title": "DuckBug Log Event",
   "type": "object",
   "additionalProperties": false,
-  "required": ["time", "level", "message"],
+  "required": [
+    "time",
+    "level",
+    "message"
+  ],
   "properties": {
     "eventId": {
       "type": "string",
@@ -12,7 +16,17 @@
     },
     "fingerprint": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "fingerprintComponents": {
+      "description": "Grouping key as separate parts. Takes priority over fingerprint.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      }
     },
     "time": {
       "type": "integer",
@@ -20,11 +34,32 @@
     },
     "level": {
       "type": "string",
-      "enum": ["DEBUG", "INFO", "WARN", "ERROR", "FATAL"]
+      "enum": [
+        "DEBUG",
+        "INFO",
+        "WARN",
+        "ERROR",
+        "FATAL"
+      ]
     },
     "message": {
       "type": "string",
       "minLength": 1
+    },
+    "messageTemplate": {
+      "description": "Message before its values were filled in. Used for grouping instead of message.",
+      "type": "string"
+    },
+    "messageParams": {
+      "description": "Values filled into messageTemplate. They do not affect grouping.",
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
     },
     "dTags": {
       "type": "array",
@@ -34,7 +69,14 @@
     },
     "context": {
       "description": "Any JSON value.",
-      "type": ["object", "array", "string", "number", "boolean", "null"]
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
     },
     "ip": {
       "type": "string"
@@ -98,23 +140,80 @@
     },
     "sdk": {
       "description": "Any JSON value.",
-      "type": ["object", "array", "string", "number", "boolean", "null"]
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
     },
     "user": {
       "description": "Any JSON value.",
-      "type": ["object", "array", "string", "number", "boolean", "null"]
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
     },
     "runtime": {
       "description": "Any JSON value.",
-      "type": ["object", "array", "string", "number", "boolean", "null"]
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    },
+    "device": {
+      "description": "Device metadata, for example model and family.",
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    },
+    "os": {
+      "description": "Operating system metadata, for example name and version.",
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
     },
     "breadcrumbs": {
       "description": "Any JSON value.",
-      "type": ["object", "array", "string", "number", "boolean", "null"]
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
     },
     "extra": {
       "description": "Any JSON value.",
-      "type": ["object", "array", "string", "number", "boolean", "null"]
+      "type": [
+        "object",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
     }
   },
   "$defs": {

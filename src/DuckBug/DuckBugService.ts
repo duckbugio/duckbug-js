@@ -19,6 +19,12 @@ export const DEFAULT_TRANSPORT_TIMEOUT_MS = 5000;
 const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_RETRY_DELAY_MS = 200;
 const MAX_BACKEND_BATCH = 1000;
+/** Request body limit of the ingest API. A larger batch is refused as a whole. */
+const MAX_BACKEND_BODY_BYTES = 16 * 1024 * 1024;
+/** UTF-8 never needs more bytes per UTF-16 code unit, so this never undercounts. */
+const MAX_BYTES_PER_CHAR = 3;
+/** The longest `Retry-After` this transport waits out. */
+const MAX_RETRY_AFTER_MS = 10_000;
 
 const STATUS_REQUEST_TIMEOUT = 408;
 const STATUS_TOO_MANY_REQUESTS = 429;
@@ -80,9 +86,9 @@ const STATUS_NOT_IMPLEMENTED = 501;
  *     duckbug-go and duckbug-php surface 409 to the caller instead, and reach
  *     the same retry answer - no retry - by a different route.
  *
- * The 429 that DuckBug's rate limiter returns carries `Retry-After`, which this
- * transport does not read - the backoff below decides on its own. Honouring it
- * is a separate change and has to land in all three SDKs together.
+ * `Retry-After` changes the delay, never this decision: the loop below waits at
+ * least that long, and stops at once when the wait is over
+ * `MAX_RETRY_AFTER_MS`.
  */
 function isRetriableHttpStatus(status: number): boolean {
   if (status === STATUS_NOT_IMPLEMENTED) {
@@ -95,6 +101,19 @@ function isRetriableHttpStatus(status: number): boolean {
     return true;
   }
   return status >= STATUS_SERVER_ERROR_MIN;
+}
+
+/** Reads whole seconds or an HTTP date. 0 leaves the transport's own backoff in force. */
+function parseRetryAfterMs(raw: string | null | undefined): number {
+  const value = raw?.trim();
+  if (!value) {
+    return 0;
+  }
+  if (/^\d+$/.test(value)) {
+    return Number(value) * 1000;
+  }
+  const at = /[a-z]/i.test(value) ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(at) ? 0 : Math.max(0, at - Date.now());
 }
 
 function ingestResponseAccepted(status: number): boolean {
@@ -152,7 +171,7 @@ export class DuckBugService {
    * one point every event passes through before a request is built: ingest
    * deduplicates retries on `eventId` and mints a throwaway one per request
    * when the field is missing, so an event queued without it is stored once
-   * per attempt of `postJsonWithRetry`. `finalizeIngestEvent` covers the
+   * per attempt of `postWithRetry`. `finalizeIngestEvent` covers the
    * `DuckBugProvider` pipeline, but not a caller holding a service directly,
    * not `sendLog(event, { skipPrivacyPipeline: true })`, and not a
    * `beforeSend` hook that returned an event with the field dropped.
@@ -217,96 +236,37 @@ export class DuckBugService {
   }
 
   private async pumpLogsAfterEnqueue(): Promise<void> {
-    if (this.maxBatchSize <= 1) {
-      const item = this.logQueue.shift();
-      if (item) {
-        await this.postJsonWithRetry(this.logsUrl, item, "log", 1);
-      }
-      return;
-    }
     if (this.logQueue.length >= this.maxBatchSize) {
-      const n = Math.min(
-        this.maxBatchSize,
-        MAX_BACKEND_BATCH,
-        this.logQueue.length,
-      );
-      const batch = this.logQueue.splice(0, n);
-      await this.postJsonWithRetry(
-        this.logsBatchUrl,
-        batch,
-        "log",
-        batch.length,
-      );
+      await this.drainLogStep();
     }
   }
 
   private async pumpErrorsAfterEnqueue(): Promise<void> {
-    if (this.maxBatchSize <= 1) {
-      const item = this.errorQueue.shift();
-      if (item) {
-        await this.postJsonWithRetry(this.errorsUrl, item, "error", 1);
-      }
-      return;
-    }
     if (this.errorQueue.length >= this.maxBatchSize) {
-      const n = Math.min(
-        this.maxBatchSize,
-        MAX_BACKEND_BATCH,
-        this.errorQueue.length,
-      );
-      const batch = this.errorQueue.splice(0, n);
-      await this.postJsonWithRetry(
-        this.errorsBatchUrl,
-        batch,
-        "error",
-        batch.length,
-      );
+      await this.drainErrorStep();
     }
   }
 
   private async drainLogStep(): Promise<void> {
+    if (this.logQueue.length === 0) {
+      return;
+    }
     if (this.maxBatchSize <= 1) {
-      const item = this.logQueue.shift();
-      if (item) {
-        await this.postJsonWithRetry(this.logsUrl, item, "log", 1);
-      }
-      return;
+      await this.postOne(this.logsUrl, this.logQueue, "log");
+    } else {
+      await this.postBatch(this.logsBatchUrl, this.logQueue, "log");
     }
-    const n = Math.min(
-      this.maxBatchSize,
-      MAX_BACKEND_BATCH,
-      this.logQueue.length,
-    );
-    if (n === 0) {
-      return;
-    }
-    const batch = this.logQueue.splice(0, n);
-    await this.postJsonWithRetry(this.logsBatchUrl, batch, "log", batch.length);
   }
 
   private async drainErrorStep(): Promise<void> {
+    if (this.errorQueue.length === 0) {
+      return;
+    }
     if (this.maxBatchSize <= 1) {
-      const item = this.errorQueue.shift();
-      if (item) {
-        await this.postJsonWithRetry(this.errorsUrl, item, "error", 1);
-      }
-      return;
+      await this.postOne(this.errorsUrl, this.errorQueue, "error");
+    } else {
+      await this.postBatch(this.errorsBatchUrl, this.errorQueue, "error");
     }
-    const n = Math.min(
-      this.maxBatchSize,
-      MAX_BACKEND_BATCH,
-      this.errorQueue.length,
-    );
-    if (n === 0) {
-      return;
-    }
-    const batch = this.errorQueue.splice(0, n);
-    await this.postJsonWithRetry(
-      this.errorsBatchUrl,
-      batch,
-      "error",
-      batch.length,
-    );
   }
 
   private emitFailure(info: TransportFailureInfo): void {
@@ -348,27 +308,59 @@ export class DuckBugService {
     });
   }
 
-  private async postJsonWithRetry(
+  /** An event that cannot be serialized is reported alone, not with its batch. */
+  private serialize(body: unknown, kind: "log" | "error"): string | undefined {
+    try {
+      return safeJsonStringify(body);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.emitFailure({ kind, itemCount: 1, attempts: 0, error: e, message });
+      return undefined;
+    }
+  }
+
+  private async postOne(
     url: string,
-    body: unknown,
+    queue: unknown[],
+    kind: "log" | "error",
+  ): Promise<void> {
+    const body = this.serialize(queue.shift(), kind);
+    if (body !== undefined) {
+      await this.postWithRetry(url, body, kind, 1);
+    }
+  }
+
+  /** Takes one batch off the queue, within both the count and the body limit. */
+  private async postBatch(
+    url: string,
+    queue: unknown[],
+    kind: "log" | "error",
+  ): Promise<void> {
+    const limit = Math.min(this.maxBatchSize, MAX_BACKEND_BATCH);
+    const parts: string[] = [];
+    let bytes = 2;
+    while (queue.length > 0 && parts.length < limit) {
+      const part = this.serialize(queue[0], kind);
+      if (part !== undefined) {
+        bytes += part.length * MAX_BYTES_PER_CHAR + 1;
+        if (bytes > MAX_BACKEND_BODY_BYTES && parts.length > 0) {
+          break;
+        }
+        parts.push(part);
+      }
+      queue.shift();
+    }
+    if (parts.length > 0) {
+      await this.postWithRetry(url, `[${parts.join(",")}]`, kind, parts.length);
+    }
+  }
+
+  private async postWithRetry(
+    url: string,
+    serializedBody: string,
     kind: "log" | "error",
     itemCount: number,
   ): Promise<void> {
-    let serializedBody: string;
-    try {
-      serializedBody = safeJsonStringify(body);
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      this.emitFailure({
-        kind,
-        itemCount,
-        attempts: 0,
-        error: e,
-        message,
-      });
-      return;
-    }
-
     let lastErr: unknown = new Error("unknown transport failure");
     const maxAttempts = this.maxRetries + 1;
     // What the caller is told in `TransportFailureInfo.attempts` has to be what
@@ -379,6 +371,7 @@ export class DuckBugService {
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       attemptsMade = attempt + 1;
+      let retryAfterMs = 0;
       try {
         const outcome = await this.runWithTimeout(async (signal) => {
           const init: RequestInit = {
@@ -409,7 +402,12 @@ export class DuckBugService {
           } catch {
             /* ignore body read errors */
           }
-          return { accepted: false as const, status: res.status, detail };
+          return {
+            accepted: false as const,
+            status: res.status,
+            detail,
+            retryAfterMs: parseRetryAfterMs(res.headers?.get("Retry-After")),
+          };
         });
 
         if (outcome.accepted) {
@@ -421,15 +419,19 @@ export class DuckBugService {
             ? `ingest HTTP ${outcome.status}: ${outcome.detail}`
             : `ingest HTTP ${outcome.status}`,
         );
-        if (!isRetriableHttpStatus(outcome.status)) {
+        if (
+          !isRetriableHttpStatus(outcome.status) ||
+          outcome.retryAfterMs > MAX_RETRY_AFTER_MS
+        ) {
           break;
         }
+        retryAfterMs = outcome.retryAfterMs;
       } catch (e) {
         lastErr = e;
       }
 
       if (attempt < maxAttempts - 1) {
-        const delay = this.retryDelayMs * 2 ** attempt;
+        const delay = Math.max(this.retryDelayMs * 2 ** attempt, retryAfterMs);
         await new Promise((r) => setTimeout(r, delay));
       }
     }
