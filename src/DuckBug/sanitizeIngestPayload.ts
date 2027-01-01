@@ -1,4 +1,8 @@
-import type { DuckBugErrorEvent, DuckBugLogEvent } from "../contract";
+import type {
+  DuckBugErrorEvent,
+  DuckBugLogEvent,
+  DuckBugTransactionEvent,
+} from "../contract";
 import { safeToString } from "./safeJsonStringify";
 import { sanitizeUrl } from "./sanitizeUrl";
 
@@ -17,12 +21,14 @@ const DEFAULT_SENSITIVE_KEYS = new Set([
 ]);
 
 /**
- * Top-level contract fields from error-event and log-event schemas.
+ * Top-level contract fields from the error, log and transaction event schemas.
  * Never replaced with the mask string at the root level (e.g. `session` must
  * remain an object map); masking applies inside their values instead.
  */
 const TOP_LEVEL_CONTRACT_FIELD_MAP: Record<
-  keyof DuckBugErrorEvent | keyof DuckBugLogEvent,
+  | keyof DuckBugErrorEvent
+  | keyof DuckBugLogEvent
+  | keyof DuckBugTransactionEvent,
   true
 > = {
   eventId: true,
@@ -57,6 +63,14 @@ const TOP_LEVEL_CONTRACT_FIELD_MAP: Record<
   transaction: true,
   traceId: true,
   spanId: true,
+  parentSpanId: true,
+  op: true,
+  status: true,
+  startTime: true,
+  endTime: true,
+  duration: true,
+  measurements: true,
+  spans: true,
   handled: true,
   mechanism: true,
   sdk: true,

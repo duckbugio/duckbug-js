@@ -65,3 +65,52 @@ export type DuckBugLogEvent = IngestSharedMetadata & {
   level: LogLevel;
   message: string;
 };
+
+/** One step inside a transaction. */
+export type DuckBugTransactionSpan = {
+  traceId: string;
+  spanId: string;
+  parentSpanId: string;
+  op: string;
+  description?: string;
+  status?: string;
+  startTime: number;
+  endTime: number;
+  /** Milliseconds. */
+  duration: number;
+  data?: IngestJsonValue;
+};
+
+/** Shared metadata that the transaction schema accepts. */
+export type IngestTransactionMetadata = Pick<
+  IngestSharedMetadata,
+  | "release"
+  | "environment"
+  | "dist"
+  | "platform"
+  | "serverName"
+  | "service"
+  | "requestId"
+  | "user"
+  | "sdk"
+  | "runtime"
+  | "extra"
+>;
+
+/** Canonical DuckBug transaction event (wire contract). */
+export type DuckBugTransactionEvent = IngestTransactionMetadata & {
+  eventId?: string;
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string;
+  transaction: string;
+  op: string;
+  status?: string;
+  startTime: number;
+  endTime: number;
+  /** Milliseconds. */
+  duration: number;
+  context?: IngestJsonValue;
+  measurements?: IngestJsonValue;
+  spans?: DuckBugTransactionSpan[];
+};

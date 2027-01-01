@@ -226,17 +226,42 @@ new Duck(
 
 - `providers`: Array of provider instances
 - `logProviderConfig`: Optional configuration for console interception (`LogProvider`)
-- `options`: Optional `beforeSend`, `stripSections`, `extraSensitiveKeys` (strip → sanitize → `eventId` → `beforeSend` → providers; matches `duckbug-sdk-spec`)
+- `options`: Optional `beforeSend`, `beforeSendTransaction`, `stripSections`, `extraSensitiveKeys` (strip → sanitize → `eventId` → `beforeSend` → providers; matches `duckbug-sdk-spec`)
 
 #### Methods
 
 - `log` / `debug` / `warn` / `error` / `fatal(tag, payload?)`: structured logs
 - `quack(tag, error)`: branded manual error capture; tag is sent as `dTags`, message comes from `error.message`
 - `captureException(error, tag?)`: idiomatic alias for `quack` (default tag `error`)
+- `startTransaction(name, op?, { traceId?, parentSpanId? }?)`: start measuring an operation; nothing is sent yet
+- `captureTransaction(transaction)`: finish the transaction if it is open and send it
 - `setScope(partial)`: merge shared metadata into subsequent events
 - `flush()`: await pending async `beforeSend` hooks and transport drains on providers that implement `flush` (for example `DuckBugProvider`)
 
 Each captured log/error gets a UUID `eventId` when omitted (idempotency / retries).
+
+### Transactions
+
+Measure how long an operation takes and which steps it has:
+
+```typescript
+const transaction = duck.startTransaction('POST /checkout', 'http.server');
+
+const payment = transaction.startChild('http.client', 'POST payments/charge');
+payment.setData({ provider: 'stripe' }).finish('ok');
+
+transaction.addMeasurement('items', 3).setContext({ cart: 'web' });
+transaction.finish('ok');
+duck.captureTransaction(transaction);
+```
+
+- Put `captureTransaction` in a `finally` block, so that a failed operation is measured too.
+- `status` is free text, for example `ok` or `error`.
+- A step that is still open when the transaction is captured ends together with it.
+- Pass `traceId` and `parentSpanId` to continue a trace from another service. Without `traceId`, the trace id from `setScope` is used, otherwise a new one.
+- Values from `setScope` such as `release`, `environment`, `service` and `user` are added; request fields such as `headers` and `cookies` are not.
+- Sensitive keys are masked as in logs and errors. `beforeSend` does not see transactions: use `beforeSendTransaction` on `Duck` to change one, or return `null` to drop it.
+- Transactions are sent one by one, also when `transport.maxBatchSize > 1`.
 
 ### DuckBugProvider
 
@@ -297,7 +322,7 @@ type LogProviderConfig = {
 
 ## Custom Providers
 
-Implement `Provider`: handle canonical `DuckBugLogEvent` / `DuckBugErrorEvent` from `sendLog` / `sendError` (optional second argument `SendEventMeta` when events are already finalized in `DuckSDK`), and optional console-style methods for `LogProvider` hooks.
+Implement `Provider`: handle canonical `DuckBugLogEvent` / `DuckBugErrorEvent` from `sendLog` / `sendError` (optional second argument `SendEventMeta` when events are already finalized in `DuckSDK`), optionally `sendTransaction`, and optional console-style methods for `LogProvider` hooks.
 
 ```typescript
 import type {

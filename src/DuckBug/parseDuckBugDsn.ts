@@ -55,6 +55,11 @@ export function ingestErrorsUrl(parsed: ParsedIngestDsn): string {
   return `${ingestBase(parsed)}/errors`;
 }
 
+/** Transactions have no batch route. */
+export function ingestTransactionsUrl(parsed: ParsedIngestDsn): string {
+  return `${ingestBase(parsed)}/transactions`;
+}
+
 export function ingestLogsBatchUrl(parsed: ParsedIngestDsn): string {
   return `${ingestBase(parsed)}/logs/batch`;
 }

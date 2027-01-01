@@ -1,5 +1,5 @@
 export type TransportFailureInfo = {
-  kind: "log" | "error";
+  kind: "log" | "error" | "transaction";
   itemCount: number;
   attempts: number;
   error: unknown;

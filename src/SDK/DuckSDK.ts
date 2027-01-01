@@ -1,8 +1,10 @@
 import type {
   DuckBugErrorEvent,
   DuckBugLogEvent,
+  DuckBugTransactionEvent,
   IngestJsonValue,
   IngestSharedMetadata,
+  IngestTransactionMetadata,
 } from "../contract";
 import type {
   BeforeSendIngestArg,
@@ -18,11 +20,16 @@ import { logLevel } from "./LogLevel";
 import { LogProvider } from "./LogProvider";
 import type { LogProviderConfig } from "./LogProviderConfig";
 import type { Provider } from "./Provider";
+import { type StartTransactionOptions, Transaction } from "./Transaction";
 
 export type DuckSDKOptions = {
   beforeSend?: (
     arg: BeforeSendIngestArg,
   ) => BeforeSendIngestResult | Promise<BeforeSendIngestResult>;
+  /** Changes a transaction before it is sent; `null` drops it. `beforeSend` does not see transactions. */
+  beforeSendTransaction?: (
+    event: DuckBugTransactionEvent,
+  ) => DuckBugTransactionEvent | null;
   extraSensitiveKeys?: string[];
   stripSections?: StrippableIngestSection[];
 };
@@ -33,6 +40,20 @@ export type QuackOptions = {
   context?: unknown;
   extra?: unknown;
 };
+
+const TRANSACTION_SCOPE_FIELDS = [
+  "release",
+  "environment",
+  "dist",
+  "platform",
+  "serverName",
+  "service",
+  "requestId",
+  "user",
+  "sdk",
+  "runtime",
+  "extra",
+] as const satisfies ReadonlyArray<keyof IngestTransactionMetadata>;
 
 function isPromiseLike<T>(v: unknown): v is PromiseLike<T> {
   return (
@@ -47,6 +68,7 @@ export class DuckSDK {
   private providers: Array<Provider>;
   private scope: Partial<IngestSharedMetadata> = {};
   private readonly beforeSendHook?: DuckSDKOptions["beforeSend"];
+  private readonly beforeSendTransactionHook?: DuckSDKOptions["beforeSendTransaction"];
   private readonly extraSensitiveKeys?: string[];
   private readonly stripSections?: StrippableIngestSection[];
   private readonly pendingBeforeSend = new Set<Promise<void>>();
@@ -58,6 +80,7 @@ export class DuckSDK {
   ) {
     this.providers = providers;
     this.beforeSendHook = options?.beforeSend;
+    this.beforeSendTransactionHook = options?.beforeSendTransaction;
     this.extraSensitiveKeys = options?.extraSensitiveKeys;
     this.stripSections = options?.stripSections;
     new LogProvider(providers, logProviderConfig);
@@ -148,6 +171,49 @@ export class DuckSDK {
     }
     for (const p of this.providers) {
       p.sendError(after, { skipPrivacyPipeline: true });
+    }
+  }
+
+  /**
+   * Starts measuring an operation. Nothing is sent until
+   * {@link DuckSDK.captureTransaction}. The trace id of the scope is used when
+   * `options` has none.
+   */
+  startTransaction(
+    name: string,
+    op?: string,
+    options?: StartTransactionOptions,
+  ): Transaction {
+    return new Transaction(name, op, {
+      ...options,
+      traceId: options?.traceId ?? this.scope.traceId,
+    });
+  }
+
+  /** Finishes the transaction if it is still open and sends it. */
+  captureTransaction(transaction: Transaction): void {
+    transaction.finish();
+    const metadata: Record<string, unknown> = {};
+    for (const field of TRANSACTION_SCOPE_FIELDS) {
+      if (this.scope[field] !== undefined) {
+        metadata[field] = this.scope[field];
+      }
+    }
+    const finalized = finalizeIngestEvent(
+      this.withPlatform({
+        ...(metadata as IngestTransactionMetadata),
+        ...transaction.toPayload(),
+      }),
+      { extraSensitiveKeys: this.extraSensitiveKeys },
+    );
+    const event = this.beforeSendTransactionHook
+      ? this.beforeSendTransactionHook(finalized)
+      : finalized;
+    if (event === null) {
+      return;
+    }
+    for (const p of this.providers) {
+      p.sendTransaction?.(event, { skipPrivacyPipeline: true });
     }
   }
 
@@ -242,14 +308,17 @@ export class DuckSDK {
   private mergeScope<E extends DuckBugLogEvent | DuckBugErrorEvent>(
     event: E,
   ): E {
-    const merged = { ...this.scope, ...event } as E;
+    return this.withPlatform({ ...this.scope, ...event });
+  }
+
+  private withPlatform<E extends { platform?: string }>(event: E): E {
     if (
-      typeof merged.platform !== "string" ||
-      merged.platform.trim().length === 0
+      typeof event.platform !== "string" ||
+      event.platform.trim().length === 0
     ) {
-      merged.platform = "node";
+      return { ...event, platform: "node" };
     }
-    return merged;
+    return event;
   }
 }
 
