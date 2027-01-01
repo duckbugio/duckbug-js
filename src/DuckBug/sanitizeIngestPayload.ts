@@ -1,5 +1,6 @@
 import type { DuckBugErrorEvent, DuckBugLogEvent } from "../contract";
 import { safeToString } from "./safeJsonStringify";
+import { sanitizeUrl } from "./sanitizeUrl";
 
 /** Default sensitive field names per duckbug-sdk-spec docs/03-privacy-and-delivery.md */
 const DEFAULT_SENSITIVE_KEYS = new Set([
@@ -68,6 +69,9 @@ const TOP_LEVEL_CONTRACT_FIELD_MAP: Record<
 const TOP_LEVEL_CONTRACT_FIELDS = new Set<string>(
   Object.keys(TOP_LEVEL_CONTRACT_FIELD_MAP),
 );
+
+/** Fields that hold a URL: in the event itself, in request headers and in breadcrumbs. */
+const URL_KEYS = new Set(["url", "href", "referer", "from", "to"]);
 
 const MASK = "***";
 const MAX_CLONE_DEPTH = 20;
@@ -217,7 +221,11 @@ function cloneValue(
         out[k] = MASK;
       } else {
         const cloned = cloneValue(v, extraSensitive, depth + 1, ancestors);
-        if (cloned !== undefined) {
+        if (typeof cloned === "string" && URL_KEYS.has(normalizeKey(k))) {
+          out[k] = sanitizeUrl(cloned, (name) =>
+            isSensitive(name, extraSensitive),
+          );
+        } else if (cloned !== undefined) {
           out[k] = cloned;
         }
       }
